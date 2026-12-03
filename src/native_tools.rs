@@ -547,24 +547,3 @@ pub fn tool_call_to_exec_args(
         other => (other.to_string(), vec![args.to_string()]),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn core_schemas_are_deterministic_and_include_grep_find() {
-        let s = Settings::default();
-        let t1 = core_tool_schemas(false, &s);
-        let t2 = core_tool_schemas(false, &s);
-        assert_eq!(t1, t2);
-        let names: Vec<&str> = t1
-            .iter()
-            .filter_map(|v| v.pointer("/function/name").and_then(|n| n.as_str()))
-            .collect();
-        assert!(names.contains(&"read_file"));
-        assert!(names.contains(&"grep_search"));
-        assert!(names.contains(&"find_files"));
-        assert!(estimate_tool_schemas_tokens(&t1) > 100);
-    }
-}

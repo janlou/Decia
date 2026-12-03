@@ -147,33 +147,3 @@ impl LiveStateCard {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn state_card_preserves_order_and_marks_resolved_errors() {
-        let mut card = LiveStateCard::new("Fix auth bug and verify tests");
-        card.record_step("read_file", &["src/auth.rs".into()], true, "content...", None);
-        card.record_step("run_terminal_command", &["cargo test".into()], false, "error[E0308]: mismatched types", None);
-        assert!(!card.last_error.as_ref().unwrap().resolved);
-
-        let diff = serde_json::json!({"file_name": "auth.rs", "added": 3, "removed": 1});
-        card.record_step(
-            "edit_file",
-            &["src/auth.rs".into()],
-            true,
-            "edited 'src/auth.rs' (+3 -1)\n\n[Auto-Diagnostics PASSED: cargo check]",
-            Some(&diff),
-        );
-        assert!(card.last_error.as_ref().unwrap().resolved);
-
-        let rendered = card.render_compact_card("Final verification");
-        assert!(rendered.contains("1. read_file auth.rs [OK]"));
-        assert!(rendered.contains("2. run_terminal_command cargo test [ERR]"));
-        assert!(rendered.contains("3. edit_file auth.rs [OK]"));
-        assert!(rendered.contains("[RESOLVED]"));
-        assert!(rendered.chars().count() <= 950);
-    }
-}

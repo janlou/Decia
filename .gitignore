@@ -20,9 +20,10 @@ projects/
 models/
 *.log
 
-# OS / IDE / Agent rules
+# OS / IDE / Agent rules / Local scripts
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 RULES.md
+bump-version.bat

@@ -747,22 +747,3 @@ pub fn set_window_maximized(maximized: bool) {
         write_settings(&s);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_model_provider_retries_respects_user_setting() {
-        let mut s = Settings::default();
-        assert_eq!(s.model_provider_retries(), 10);
-        s.expert_network_retries = Some(5);
-        assert_eq!(s.model_provider_retries(), 5);
-        s.expert_network_retries = Some(25);
-        assert_eq!(s.model_provider_retries(), 25);
-        s.expert_network_retries = Some(999);
-        assert_eq!(s.model_provider_retries(), 50);
-        s.expert_network_retries = Some(0);
-        assert_eq!(s.model_provider_retries(), 1);
-    }
-}

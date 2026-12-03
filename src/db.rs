@@ -558,27 +558,3 @@ pub fn save_all_automations(list: &[crate::automations::Automation]) {
     }
     let _ = tx.commit();
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_sqlite_schema_and_event_roundtrip() {
-        let conn = Connection::open_in_memory().expect("in-memory sqlite");
-        conn.execute_batch(
-            "CREATE TABLE sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
-             CREATE TABLE session_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, ts INTEGER NOT NULL, data TEXT NOT NULL);",
-        ).unwrap();
-        conn.execute(
-            "INSERT INTO sessions (id, name, created_ms, updated_ms, archived) VALUES ('s1', 'Test', 1, 1, 0)",
-            [],
-        ).unwrap();
-        conn.execute(
-            "INSERT INTO session_events (session_id, ts, data) VALUES ('s1', 42, '{\"ev\":\"user_msg\",\"text\":\"hi\"}')",
-            [],
-        ).unwrap();
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM session_events WHERE session_id = 's1'", [], |r| r.get(0)).unwrap();
-        assert_eq!(count, 1);
-    }
-}

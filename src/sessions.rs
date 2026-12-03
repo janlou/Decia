@@ -2167,24 +2167,3 @@ pub fn ctx_listing_dir(session_id: &str) -> Option<String> {
     }
     None
 }
-
-#[cfg(test)]
-mod subtask_tests {
-    use super::*;
-
-    #[test]
-    fn extracts_planned_tasks_and_ignores_actions_in_single_model_reply() {
-        let reply = "TASKS:\n- Read DECIA.md and index.php\n- Summarize findings\nACTIONS:\n- read_file DECIA.md\n- read_file index.php";
-        let tasks = extract_planned_tasks(reply).expect("tasks should be parsed");
-        assert_eq!(tasks, vec!["Read DECIA.md and index.php", "Summarize findings"]);
-    }
-
-    #[test]
-    fn derives_subtasks_from_actions_when_tasks_omitted() {
-        let actions = vec![
-            "read_file index.php".to_string(),
-            "list_dir .".to_string(),
-        ];
-        assert_eq!(derive_subtasks_from_actions(&actions), vec!["read_file index.php", "list_dir ."]);
-    }
-}

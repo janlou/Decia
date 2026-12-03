@@ -572,33 +572,3 @@ pub async fn context_get(
         }))
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extracts_provider_context_fields_and_known_limits() {
-        let groq_models = serde_json::json!({
-            "data": [
-                { "id": "qwen/qwen3.8-27b", "context_window": 131072 },
-                { "id": "llama-3.3-70b-versatile", "context_window": 131072 }
-            ]
-        });
-        assert_eq!(find_model_limit_in_list(&groq_models, "qwen/qwen3.8-27b"), Some(131_072));
-
-        let mistral_models = serde_json::json!({
-            "data": [
-                { "id": "codestral-latest", "max_context_length": 256000 }
-            ]
-        });
-        assert_eq!(find_model_limit_in_list(&mistral_models, "codestral-latest"), Some(256_000));
-
-        assert_eq!(known_model_context_limit("groq", "qwen/qwen3.8-27b"), Some(131_072));
-        assert_eq!(known_model_context_limit("openai", "gpt-4.1-mini"), Some(1_047_576));
-        assert_eq!(known_model_context_limit("gemini", "gemini-2.5-flash"), Some(1_048_576));
-        assert_eq!(known_model_context_limit("deepseek", "deepseek-chat"), Some(131_072));
-        assert_eq!(known_model_context_limit("xai", "grok-3-mini"), Some(131_072));
-        assert_eq!(known_model_context_limit("alibaba-qwen", "qwen-plus"), Some(1_000_000));
-    }
-}

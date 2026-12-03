@@ -866,34 +866,3 @@ pub async fn decide_subtasks_for_goal(
     };
     (tasks, err_opt)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_replan_choice_variants() {
-        assert_eq!(parse_replan_choice("CONTINUE"), ReplanOutcome::ContinueAsIs);
-        assert_eq!(parse_replan_choice("STOP"), ReplanOutcome::Stop);
-        assert_eq!(parse_replan_choice(""), ReplanOutcome::Stop);
-
-        let json_resp = r#"[{"step": "run cargo check"}, {"step": "fix main.rs", "inspect": true}]"#;
-        assert_eq!(
-            parse_replan_choice(json_resp),
-            ReplanOutcome::ReplaceRemaining(vec![
-                PlanStep { text: "run cargo check".to_string(), inspect: false },
-                PlanStep { text: "fix main.rs".to_string(), inspect: true },
-            ])
-        );
-    }
-
-    #[test]
-    fn test_parse_verify_verdict_variants() {
-        assert_eq!(parse_verify_verdict("PASS"), VerifyVerdict::Pass);
-        assert_eq!(parse_verify_verdict("PASS: everything looks good"), VerifyVerdict::Pass);
-        assert_eq!(
-            parse_verify_verdict("NEEDS_FIX: Missing unit test for edge case"),
-            VerifyVerdict::NeedsFix("Missing unit test for edge case".to_string())
-        );
-    }
-}

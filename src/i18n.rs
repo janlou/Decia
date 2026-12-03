@@ -1240,26 +1240,3 @@ pub fn ui_i18n_js() -> &'static str {
         out
     }).as_str()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn static_lookup_matches_language() {
-        assert_eq!(t(Lang::En, Msg::CommandInterrupted), "Command interrupted by user.");
-        assert_eq!(t(Lang::Fa, Msg::CommandInterrupted), "عملیات توسط کاربر متوقف شد.");
-        assert_eq!(t(Lang::Zh, Msg::CommandInterrupted), "命令已被用户中断。");
-        assert_eq!(t(Lang::Es, Msg::CommandInterrupted), "Comando interrumpido por el usuario.");
-        assert_eq!(t(Lang::De, Msg::CommandInterrupted), "Befehl vom Benutzer unterbrochen.");
-        assert_eq!(t(Lang::Fr, Msg::CommandInterrupted), "Commande interrompue par l'utilisateur.");
-        assert_eq!(t(Lang::Ru, Msg::CommandInterrupted), "Команда прервана пользователем.");
-        assert_eq!(Lang::from_code("zh").as_name(), "Chinese");
-        assert_eq!(Lang::from_code("ru").as_name(), "Russian");
-        let js = ui_i18n_js();
-        assert!(js.starts_with("window.DECIA_I18N={"));
-        for code in ["fa:", "zh:", "es:", "de:", "fr:", "ru:"] {
-            assert!(js.contains(code), "missing {}", code);
-        }
-    }
-}

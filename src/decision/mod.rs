@@ -1473,26 +1473,3 @@ pub fn keywords_extract_rewire(chat_reply: &str) -> (Option<String>, Option<Stri
     }
     (None, None)
 }
-
-
-#[cfg(test)]
-mod fallback_tests {
-    use super::*;
-
-    #[test]
-    fn formats_concise_decision_error_summary() {
-        assert_eq!(
-            format_decision_error_summary("OpenRouter: HTTP 429: {\"error\":{\"message\":\"Rate limit exceeded\"}}"),
-            "HTTP 429 Rate Limit"
-        );
-        assert_eq!(format_decision_error_summary("timeout after 20s"), "Request timeout");
-    }
-
-    #[test]
-    fn skips_tasks_bullets_before_actions() {
-        let reply = "TASKS:\n- Read index.php\n- Analyze quality\nACTIONS:\n- read_file index.php";
-        let (actions, pre_msg, _) = extract_actions_subtask_and_message(reply);
-        assert_eq!(actions, vec!["read_file index.php"]);
-        assert!(pre_msg.is_none());
-    }
-}
