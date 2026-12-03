@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title></title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      background-color: #060b14 !important;
+      color: #f0f2f8;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: opacity 0.2s ease-out;
+    }
+    .splash-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      background: #060b14;
+    }
+    .vector-logo {
+      width: 100px;
+      height: 100px;
+      object-fit: contain;
+      pointer-events: none;
+      animation: pulseBreathe 2s ease-in-out infinite alternate;
+      will-change: opacity, transform;
+    }
+    @keyframes pulseBreathe {
+      0% {
+        opacity: 0.28;
+        transform: scale(0.96);
+      }
+      100% {
+        opacity: 0.85;
+        transform: scale(1.02);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="splash-container">
+    <img class="vector-logo" src="vector.png" alt="Decia">
+  </div>
+
+  <script>
+    window.redirected = false;
+    const startTime = performance.now();
+    const MIN_SPLASH_TIME = 1000; // ms
+
+    function redirectToApp() {
+      if (window.redirected) return;
+      window.redirected = true;
+      document.body.style.opacity = '0';
+      setTimeout(() => {
+        window.location.replace('http://127.0.0.1:8787?desktop=1');
+      }, 160);
+    }
+
+    function checkServer() {
+      if (window.redirected) return;
+      fetch('http://127.0.0.1:8787/api/platform', { cache: 'no-store' })
+        .then(res => {
+          if (res.ok) {
+            const elapsed = performance.now() - startTime;
+            const remaining = Math.max(0, MIN_SPLASH_TIME - elapsed);
+            setTimeout(redirectToApp, remaining);
+          } else {
+            setTimeout(checkServer, 100);
+          }
+        })
+        .catch(() => {
+          setTimeout(checkServer, 100);
+        });
+    }
+
+    setTimeout(checkServer, 100);
+  </script>
+</body>
+</html>

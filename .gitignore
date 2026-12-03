@@ -1,0 +1,28 @@
+# Build artifacts
+target/
+src-tauri/target/
+installer/target/
+*.exe
+*.dll
+*.pdb
+*.msi
+*.nsis
+
+# Runtime & user data
+*.db
+*.db-wal
+*.db-shm
+*-settings.json
+*-history.json
+decia-automations.json
+sessions/
+projects/
+models/
+*.log
+
+# OS / IDE / Agent rules
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+RULES.md

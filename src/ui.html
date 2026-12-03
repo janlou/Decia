@@ -1,0 +1,1787 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<style>
+html, body {
+  background-color: #060b14;
+  color: #f0f2f8;
+}
+html[data-theme="light"],
+html[data-theme="light"] body,
+body[data-theme="light"],
+[data-theme="light"] {
+  background-color: #f4f6fa !important;
+  color: #111827 !important;
+}
+</style>
+<title></title>
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body data-lang="en">
+
+<div class="bottom-fixed-nav" id="bottomFixedNav">
+  <!-- Red Proxy Error Alert Floating Above Settings Icon -->
+  <div id="proxyErrorAlert" class="proxy-alert-pop" onclick="handleProxyAlertClick(event)" style="display:none;" title="Click to open Proxy settings">
+    <span class="proxy-alert-pulse"></span>
+    <span class="proxy-alert-text">
+      <span lang-en>Proxy connection failed</span>
+      <span lang-fa>کانکشن پراکسی متصل نیست</span>
+    </span>
+  </div>
+
+  <button class="settings-btn-fixed" onclick="openModal()" aria-label="Settings" data-tip-en="Settings" data-tip-fa="تنظیمات">
+    <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
+      <svg class="anim-settings-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+    </div>
+    <span class="btn-fixed-lbl"><span lang-en>Settings</span><span lang-fa>تنظیمات</span></span>
+  </button>
+
+  <button class="sessions-btn-fixed" onclick="openSessions()" aria-label="Sessions" data-tip-en="Sessions" data-tip-fa="سشن‌ها">
+    <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
+      <svg class="anim-layers-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path class="layer-top" d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+        <path class="layer-mid" d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+        <path class="layer-bot" d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+      </svg>
+    </div>
+    <span class="btn-fixed-lbl"><span lang-en>Sessions</span><span lang-fa>سشن‌ها</span></span>
+  </button>
+
+  <button class="mind-btn-fixed" id="mindBtnFixed" onclick="toggleMindDrawer()" aria-label="Project's Memory" data-tip-en="Project's Memory" data-tip-fa="حافظه پروژه">
+    <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
+      <svg class="anim-bookmark-icon icon-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path class="bookmark-path" d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>
+        <path class="bookmark-check" d="m9 10 2 2 4-4"/>
+      </svg>
+      <svg class="anim-bookmark-icon icon-pending" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path class="bookmark-path" d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>
+        <line class="bookmark-plus-v" x1="12" y1="7" x2="12" y2="13"/>
+        <line class="bookmark-plus-h" x1="15" y1="10" x2="9" y2="10"/>
+      </svg>
+      <span class="mind-badge-count" id="mindBadgeCount">0</span>
+    </div>
+    <span class="btn-fixed-lbl"><span lang-en>Project's Memory</span><span lang-fa>حافظه پروژه</span></span>
+  </button>
+
+  <button class="automation-btn-fixed" id="automationBtnFixed" onclick="toggleAutomationDrawer()" aria-label="Automations" data-tip-en="Automations & Loops" data-tip-fa="اتوماسیون‌ها و حلقه‌ها">
+    <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
+      <svg class="anim-clock-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <line class="clock-hour" x1="12" y1="12" x2="12" y2="6"/>
+        <line class="clock-minute" x1="12" y1="12" x2="16" y2="12"/>
+      </svg>
+      <span class="automation-dot" id="automationDot"></span>
+    </div>
+    <span class="btn-fixed-lbl"><span lang-en>Automations</span><span lang-fa>اتوماسیون‌ها</span></span>
+  </button>
+
+  <button class="terminal-btn-fixed" id="terminalBtnFixed" onclick="toggleTerminalDrawer()" aria-label="Terminal" data-tip-en="Terminal & Processes" data-tip-fa="ترمینال و فرآیندها">
+    <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
+      <svg class="anim-term-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="4 17 10 11 4 5"/>
+        <line class="term-cursor" x1="12" y1="19" x2="20" y2="19"/>
+      </svg>
+      <span class="terminal-dot" id="terminalDot"></span>
+    </div>
+    <span class="btn-fixed-lbl"><span lang-en>Terminal</span><span lang-fa>ترمینال</span></span>
+  </button>
+</div>
+
+<!-- Left message rail (minimap) + hover tooltip -->
+<div class="msg-rail" id="msgRail"></div>
+<div class="rail-tip" id="railTip"></div>
+
+<!-- Sessions pop-up menu: compact, anchored above the button, closes on outside click -->
+<div class="sess-menu" id="sessMenu">
+  <div class="sess-top">
+    <span class="sess-title"><span lang-en>Sessions</span><span lang-fa>سشن‌ها</span></span>
+    <button class="sess-new" onclick="newSession()"><span lang-en>+ New</span><span lang-fa>+ جدید</span></button>
+  </div>
+  <div class="sess-list" id="sessList"></div>
+</div>
+
+<div class="app">
+  <div id="deciaContextMenu" class="decia-ctx-menu" style="display:none;" role="menu"></div>
+  <!-- LEFT: Chat -->
+  <div class="chat-col" id="chatCol">
+    <div class="chat-header" style="margin:0 0 1.25rem 0;justify-content:flex-start;align-items:center;position:relative;">
+      <div class="brand" style="text-align:left;">
+        <div class="brand-title-row">
+          <h1>Decia</h1>
+          <span class="conn-status connecting" id="connStatus">
+            <span class="conn-dot"></span>
+            <span class="conn-text">connecting...</span>
+          </span>
+        </div>
+        <div class="live-session-name-wrap" id="liveSessionNameWrap" style="display:none;" oncontextmenu="openLiveSessionNameMenu(event)">
+          <span class="live-session-prefix">Session:&nbsp;</span><span class="live-session-name" id="liveSessionName" title="Right-click to copy or rename"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pinned top-right: Search widget, Context meter and Show chat pill -->
+    <div class="chat-top-right">
+      <!-- Chat Search Widget -->
+      <div class="chat-search-wrap" id="chatSearchWrap">
+        <div class="chat-search-bar" id="chatSearchBar">
+          <button type="button" class="chat-search-btn" id="chatSearchBtn" onclick="onChatSearchBtnClick(event)" aria-label="Search messages" data-tip-en="Search messages (Ctrl+F)" data-tip-fa="جستجوی پیام‌ها (Ctrl+F)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </button>
+          <input type="text" class="chat-search-input" id="chatSearchInput" placeholder="Search messages..." data-ph-en="Search messages..." data-ph-fa="جستجو در پیام‌ها..." autocomplete="off" spellcheck="false" />
+          <span class="chat-search-counter" id="chatSearchCounter"></span>
+          <button type="button" class="chat-search-nav-btn" id="chatSearchPrev" onclick="navigateSearch(-1)" aria-label="Previous match" data-tip-en="Previous (Shift+Enter)" data-tip-fa="قبلی (Shift+Enter)">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <button type="button" class="chat-search-nav-btn" id="chatSearchNext" onclick="navigateSearch(1)" aria-label="Next match" data-tip-en="Next (Enter)" data-tip-fa="بعدی (Enter)">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button type="button" class="chat-search-close-btn" id="chatSearchClose" onclick="onChatSearchCloseClick(event)" aria-label="Close search" data-tip-en="Close (Esc)" data-tip-fa="بستن (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="ctx-wrap" id="ctxWrap">
+        <button class="ctx-meter" id="ctxMeter" tabindex="0" aria-label="Context usage">
+          <span class="ctx-ring" id="ctxRing"><span id="ctxPct">—</span></span>
+        </button>
+        <div class="ctx-pop" id="ctxPop"></div>
+      </div>
+      <button type="button" class="show-chat-pill" id="showChatPill" onclick="toggleComposeCollapse(false)" aria-label="Show compose" data-tip-en="Show compose" data-tip-fa="نمایش کمپوز">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="18" height="18" x="3" y="3" rx="2"/>
+          <path d="M15 3v18"/>
+          <path d="m11 9-3 3 3 3"/>
+        </svg>
+      </button>
+    </div>
+
+
+
+    <div class="messages" id="messages">
+      <div class="bubble system empty-notice">
+        <div class="label">System</div>
+        <span lang-en>This session has not received any messages yet and is empty. You can send a question to start the conversation.</span>
+        <span lang-fa>این سشن هنوز پیامی دریافت نکرده و خالی است. برای شروع گفتگو می‌توانید یک سوال ارسال کنید.</span>
+      </div>
+    </div>
+
+    <!-- Floating Unarchive button inside chatCol for archived sessions -->
+    <div class="chat-unarchive-bar" id="chatUnarchiveBar">
+      <button type="button" class="capsule-btn unarchive-capsule-btn" onclick="unarchiveCurrentSession()" aria-label="Unarchive" data-tip-en="Unarchive session" data-tip-fa="بازگردانی سشن">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span lang-en>Unarchive</span>
+        <span lang-fa>بازگردانی از آرشیو</span>
+      </button>
+    </div>
+
+    <!-- jump-to-latest: appears once the user scrolled up away from the end -->
+    <button type="button" class="chat-down" id="chatDownBtn" aria-label="Jump to latest message" onclick="jumpToLatest()" onpointerdown="event.stopPropagation()" ontouchstart="event.stopPropagation()" data-tip-en="Jump to latest" data-tip-fa="رفتن به آخرین پیام">
+      <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+  </div>
+
+  <!-- RESIZABLE DIVIDER -->
+  <div class="divider" id="divider" onmousedown="startResize(event)"></div>
+
+  <!-- RIGHT: Compose -->
+  <div class="compose-col" id="composeCol">
+    <div class="compose-area">
+      <div class="compose-header-row">
+        <div class="compose-title-wrap">
+          <button type="button" class="collapse-chat-btn" onclick="toggleComposeCollapse(true)" aria-label="Hide compose" data-tip-en="Hide compose" data-tip-fa="پنهان کردن کمپوز">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2"/>
+              <path d="M15 3v18"/>
+              <path d="m8 9 3 3-3 3"/>
+            </svg>
+          </button>
+          <h2 id="composeTitleHeading"><span lang-en>Compose</span><span lang-fa>نوشتن</span></h2>
+        </div>
+        <!-- RIGHT: SEGMENTED TABS (COMPOSE VS BROWSER) IN HEADER -->
+        <div class="right-col-tabs-bar" id="rightColTabsBar">
+          <div class="right-col-tabs" id="rightColTabs">
+            <button type="button" class="right-tab-btn active" id="tabComposeBtn" onclick="switchRightTab('compose')" aria-label="Compose" data-tip-en="Compose" data-tip-fa="نوشتن">
+              <svg class="tab-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <span class="tab-label"><span lang-en>Compose</span><span lang-fa>نوشتن</span></span>
+            </button>
+            <button type="button" class="right-tab-btn" id="tabBrowserBtn" onclick="switchRightTab('browser')" aria-label="Browser" data-tip-en="Browser" data-tip-fa="مرورگر">
+              <svg class="tab-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span class="tab-label"><span lang-en>Browser</span><span lang-fa>مرورگر</span></span>
+              <span class="browser-pulse-badge" id="browserActiveDot" style="display:none;"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <!-- ROW 2: PROJECT SELECTOR -->
+      <div class="compose-proj-bar" id="composeProjBar">
+        <div class="proj-menu-wrap" id="projMenuWrap">
+          <span class="proj-dir-label">
+            <span lang-en>Working directory :</span><span lang-fa>مسیر کاری :</span>
+          </span>
+          <div class="proj-anchor" id="projAnchor">
+            <button type="button" class="proj-btn" id="projBtn" onclick="toggleProjMenu(event)" aria-label="Select Project" data-tip-en="Active Project" data-tip-fa="پروژه فعال">
+              <span class="proj-label" id="projBtnLabel">global project</span>
+            </button>
+            <div class="proj-pop" id="projPop">
+              <div class="proj-pop-title">
+                <span lang-en>Active Project</span><span lang-fa>پروژه فعال</span>
+              </div>
+              <div class="proj-list" id="projList"></div>
+              <div class="proj-divider"></div>
+              <div class="proj-footer">
+                <button type="button" class="proj-add-btn" id="projAddToggleBtn" onclick="toggleNewProjInput(event)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span lang-en>New Project</span><span lang-fa>پروژه جدید</span>
+                </button>
+                <div class="proj-input-box" id="projInputBox">
+                  <input type="text" id="newProjNameInput" class="proj-input" maxlength="32" data-ph-en="Project name (max 32 chars)" data-ph-fa="نام پروژه (حداکثر ۳۲ کاراکتر)" placeholder="Project name (max 32 chars)" onkeydown="if(event.key==='Enter')createNewProject();if(event.key==='Escape')cancelNewProject();" />
+                  <div class="proj-input-actions">
+                    <button type="button" class="proj-action-btn proj-action-cancel" onclick="cancelNewProject()"><span lang-en>Cancel</span><span lang-fa>انصراف</span></button>
+                    <button type="button" class="proj-action-btn proj-action-save" onclick="createNewProject()"><span lang-en>Create</span><span lang-fa>ایجاد</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span class="git-branch-badge" id="gitBranchBadge" style="display:none;" onclick="triggerGitQuickStatus(event)" data-tip-en="Git Branch (Click for status)" data-tip-fa="شاخه گیت (کلیک برای وضعیت)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:11px;height:11px;"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span id="gitBranchName">main</span>
+          </span>
+        </div>
+      </div>
+      <div id="composeBody" style="display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;position:relative;">
+      <!-- Slash Command Autocomplete Popover -->
+      <div id="slashCmdPop" class="slash-cmd-pop" style="display:none;">
+        <div class="slash-cmd-header">
+          <span class="slash-cmd-head-title"><span lang-en>Commands</span><span lang-fa>دستورات</span></span>
+          <span class="slash-cmd-head-hint">
+            <span class="slash-hint-item"><kbd>↑</kbd><kbd>↓</kbd> <span lang-en>navigate</span><span lang-fa>پیمایش</span></span>
+            <span class="slash-hint-sep">•</span>
+            <span class="slash-hint-item"><kbd>Enter</kbd> / <kbd>Tab</kbd> <span lang-en>select</span><span lang-fa>انتخاب</span></span>
+          </span>
+        </div>
+        <div class="slash-cmd-list" id="slashCmdList"></div>
+      </div>
+      <div id="composeText" class="compose-editor" contenteditable="true" spellcheck="false" data-placeholder="Type your message..."></div>
+      <div id="attachPreviewTray" class="attach-preview-tray" style="display:none;" ondragstart="event.preventDefault();return false;"></div>
+      <div id="queuedMessagesTray" class="queued-messages-tray" style="display:none;"></div>
+      <div class="send-row" style="align-items:center;flex-direction:row;gap:.5rem;">
+        <button class="capsule-btn" id="sendBtn" onclick="sendBtnClick()" aria-label="Send" data-tip-en="Send" data-tip-fa="ارسال" style="align-self:center;margin-inline-start:0.75rem;margin-bottom:1.2rem;position:relative;bottom:0;flex-shrink:0;">
+          <svg id="sendIcon" class="anim-send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path class="chevron-left-path" d="m15 18-6-6 6-6"/>
+          </svg>
+        </button>
+        <input type="file" id="fileAttachInput" multiple style="display:none;" onchange="handleFileAttach(event)">
+        <button type="button" class="attach-btn" id="attachBtn" onclick="triggerFileAttach()" aria-label="Attach File" data-tip-en="Attach files or images" data-tip-fa="پیوست فایل یا تصویر" style="align-self:center;margin-bottom:1.2rem;position:relative;bottom:0;flex-shrink:0;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+          </svg>
+        </button>
+        <div class="chat-model-bar" id="chatModelBar" style="align-self:center;margin-bottom:1.2rem;margin-inline-start:auto;margin-inline-end:auto;flex-shrink:0;" data-tip-en="Active LLM model & thinking effort" data-tip-fa="مدل فعال فعلی و حالت تفکر">
+          <div class="chat-model-info" id="chatModelInfo">
+            <svg class="chat-model-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+              <line x1="8" y1="21" x2="16" y2="21"/>
+              <line x1="12" y1="17" x2="12" y2="21"/>
+            </svg>
+            <span id="chatActiveModelName" class="chat-model-name" onclick="onChatModelNameClick(event)">...</span>
+          </div>
+          <div class="chat-effort-wrap" id="chatEffortWrap">
+            <select id="chatEffortSelect" class="chat-effort-select" data-val="medium" onchange="changeThinkingEffort(this.value)" aria-label="Thinking effort mode">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        </div>
+        <div class="access-wrap" style="margin-inline-end:0.75rem;margin-bottom:1.2rem;align-self:center;position:relative;flex-shrink:0;">
+          <button class="shield-btn" id="shieldBtn" onclick="toggleAccessPop(event)" data-tip-en="Access level" data-tip-fa="سطح دسترسی" aria-label="Access level">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="m9 12 2 2 4-4"/>
+            </svg>
+          </button>
+          <div class="access-pop" id="accessPop">
+            <div class="access-pop-title"><span lang-en>Access level</span><span lang-fa>سطح دسترسی</span></div>
+            <button class="access-opt" data-level="ask" onclick="setAccessLevel('ask');event.stopPropagation();">
+              <div class="access-opt-header">
+                <span class="access-opt-name">Ask</span>
+                <span class="access-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+              </div>
+              <span class="access-opt-sub"><span lang-en>Consent banner for new directories</span><span lang-fa>برای پوشه‌های جدید اجازه بگیرد</span></span>
+            </button>
+            <button class="access-opt" data-level="full" onclick="setAccessLevel('full');event.stopPropagation();">
+              <div class="access-opt-header">
+                <span class="access-opt-name">Full</span>
+                <span class="access-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+              </div>
+              <span class="access-opt-sub"><span lang-en>No restrictions, no consent</span><span lang-fa>بدون هیچ محدودیتی</span></span>
+            </button>
+            <button class="access-opt" data-level="restricted" onclick="setAccessLevel('restricted');event.stopPropagation();">
+              <div class="access-opt-header">
+                <span class="access-opt-name">Restricted</span>
+                <span class="access-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+              </div>
+              <span class="access-opt-sub"><span lang-en>Only the agent's own directory</span><span lang-fa>فقط پوشه خود ایجنت</span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <!-- BROWSER VIEW AREA -->
+      <div class="browser-area" id="browserArea" style="display:none;">
+        <div class="browser-toolbar">
+          <div class="browser-nav-group">
+            <button type="button" class="browser-btn" id="browserRefreshBtn" onclick="fetchBrowserState()" title="Refresh View">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+            </button>
+          </div>
+          <div class="browser-url-bar">
+            <span class="browser-security-lock">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <input type="text" id="browserUrlInput" name="decia_browser_url_no_saved" placeholder="https://example.com" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" aria-autocomplete="none" list="decia_empty_url_datalist" onkeydown="if(event.key==='Enter')browserNavigateFromInput()" />
+            <datalist id="decia_empty_url_datalist"></datalist>
+            <button type="button" class="browser-go-btn" onclick="browserNavigateFromInput()" title="Go">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <div class="browser-status-chip" id="browserStatusChip">
+            <span class="browser-status-dot" id="browserStatusDot"></span>
+            <span id="browserStatusText">Idle</span>
+          </div>
+          <button type="button" class="browser-btn" onclick="browserCloseSession()" title="Close Browser Session" style="color:#ef4444;">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <!-- Viewport container -->
+        <div class="browser-viewport-container" id="browserViewportContainer">
+          <div class="browser-empty-state" id="browserEmptyState">
+            <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:0.45;color:var(--accent);">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="2" y1="12" x2="22" y2="12"/>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+            <h4><span lang-en>Interactive In-App Browser</span><span lang-fa>مرورگر تعاملی داخلی</span></h4>
+            <p><span lang-en>Open a site using the URL bar or ask the AI agent to browse and perform actions.</span><span lang-fa>با وارد کردن آدرس بالا یا دستور به ایجنت، صفحه وب را مشاهده و بررسی کنید.</span></p>
+          </div>
+          <div class="browser-live-canvas-wrap" id="browserCanvasWrap" style="display:none;">
+            <img id="browserLiveImg" alt="Live Browser View" draggable="false" ondragstart="return false;" onclick="handleBrowserCanvasClick(event)" />
+            <div class="browser-cursor-overlay" id="browserCursorOverlay"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Drawer: Elements & Logs -->
+        <div class="browser-drawer collapsed" id="browserDrawer">
+          <div class="browser-drawer-resizer" id="browserDrawerResizer" title="Drag to resize drawer"></div>
+          <div class="browser-drawer-header">
+            <div class="browser-drawer-tabs">
+              <button type="button" class="browser-drawer-tab active" id="drawerTabElements" onclick="switchDrawerTab('elements')">
+                <span lang-en>Elements</span><span lang-fa>عناصر</span> (<span id="browserElementCount">0</span>)
+              </button>
+              <button type="button" class="browser-drawer-tab" id="drawerTabLogs" onclick="switchDrawerTab('logs')">
+                <span lang-en>Network</span><span lang-fa>شبکه</span> (<span id="browserLogCount">0</span>)
+              </button>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.25rem;">
+              <button type="button" class="browser-btn" id="browserDrawerToggleBtn" onclick="toggleBrowserDrawer()" title="Toggle Drawer" style="width:20px;height:20px;border:none;">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="browser-drawer-body" id="browserDrawerBody">
+            <div id="drawerPaneElements">
+              <div class="drawer-empty-msg" id="browserEmptyElementsMsg"><span lang-en>No interactive elements detected yet</span><span lang-fa>هنوز عنصر تعاملی شناسایی نشده است</span></div>
+              <div id="browserElementsList"></div>
+            </div>
+            <div id="drawerPaneLogs" style="display:none;">
+              <div class="drawer-empty-msg" id="browserEmptyLogsMsg"><span lang-en>No network logs recorded</span><span lang-fa>لاگ شبکه‌ای ثبت نشده است</span></div>
+              <div id="browserLogsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal" onclick="if(shouldCloseBackdrop(event,this))closeModal()">
+  <div class="panel">
+    <div class="panel-title">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <h2><span lang-en>Settings</span><span lang-fa>تنظیمات</span></h2>
+      <span class="panel-slogan" style="margin-inline-start:auto;margin-left:auto;font-size:0.72rem;font-weight:500;letter-spacing:0.02em;color:var(--text-dim);opacity:0.5;user-select:none;">Speed by Decision, Power by LLM</span>
+    </div>
+    <div class="panel-body">
+      <div class="tabs-rail">
+        <button class="tab-btn active" id="tabGeneral" onclick="switchTab('general')">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="t-en">General</span><span class="t-fa">عمومی</span>
+        </button>
+        <button class="tab-btn" id="tabAppearance" onclick="switchTab('appearance')">
+          <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12a10 10 0 0 0 10 10c.8 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.8.7-1.5 1.5-1.5H16c3.3 0 6-2.7 6-6 0-4.8-4.5-8.8-10-8.8Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/><circle cx="17.5" cy="11.5" r="1"/></svg>
+          <span class="t-en">Appearance</span><span class="t-fa">ظاهر</span>
+        </button>
+        <button class="tab-btn" id="tabNotifications" onclick="switchTab('notifications')">
+          <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="t-en">Notifications</span><span class="t-fa">اعلان‌ها</span>
+        </button>
+        <button class="tab-btn" id="tabProviders" onclick="switchTab('providers')">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+          <span class="t-en">Providers</span><span class="t-fa">تأمین‌کننده‌ها</span>
+        </button>
+        <button class="tab-btn" id="tabFeatures" onclick="switchTab('features')">
+          <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="t-en">Features</span><span class="t-fa">ویژگی‌ها</span>
+        </button>
+        <button class="tab-btn" id="tabMcp" onclick="switchTab('mcp')">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M7 10v4M10 7h4M14 17h-4M17 14v-4"/></svg>
+          <span class="t-en">MCP</span><span class="t-fa">سرورهای MCP</span>
+        </button>
+        <button class="tab-btn" id="tabNetwork" onclick="switchTab('network')">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span class="t-en">Network</span><span class="t-fa">شبکه</span>
+        </button>
+        <button class="tab-btn" id="tabPlatform" onclick="switchTab('platform')">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          <span class="t-en">Platform</span><span class="t-fa">پلتفرم</span>
+        </button>
+      </div>
+      <div class="tab-content">
+
+        <!-- GENERAL -->
+        <div class="tab-pane active" id="paneGeneral">
+          <!-- Top Two Cards: Preferences & App Behavior -->
+          <div class="gen-top-cards">
+            <!-- CARD 1: Preferences Card (Language & Projects Directory) -->
+            <div class="card-box" style="border-radius:0.85rem;padding:1.15rem 1.3rem;display:flex;flex-direction:column;justify-content:space-between;gap:1.15rem;height:100%;box-sizing:border-box;">
+              <!-- Language Row (Inline Dropdown next to title, wraps if narrow) -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin:0;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <span><span lang-en>App Language</span><span lang-fa>زبان نرم‌افزار</span></span>
+                </h3>
+                <select id="langSelect" class="lang-select" onchange="setLang(this.value)" aria-label="App Language">
+                  <option value="en">English</option>
+                  <option value="fa">فارسی</option>
+                  <option value="zh">中文 (简体)</option>
+                  <option value="es">Español</option>
+                  <option value="de">Deutsch</option>
+                  <option value="fr">Français</option>
+                  <option value="ru">Русский</option>
+                </select>
+              </div>
+
+              <!-- Projects Directory Column -->
+              <div id="colProjectsDir" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span><span lang-en>Projects Directory</span><span lang-fa>پوشه مادر پروژه‌ها</span></span>
+                </h3>
+                <p id="projectsDirDesc" style="font-size:.76rem;color:var(--text-dim);margin-bottom:.65rem;word-break:break-all;"><span lang-en>Root workspace where projects and files are stored.</span><span lang-fa>پوشه اصلی نگهداری پروژه‌ها و کدهای ایجنت در سیستم.</span></p>
+                <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
+                  <button type="button" onclick="openProjectsDirClick()" id="btnOpenProjectsDir" class="dir-btn">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    <span><span lang-en>Open Directory</span><span lang-fa>باز کردن پوشه</span></span>
+                  </button>
+                  <button type="button" onclick="changeProjectsDirClick()" id="btnChangeProjectsDir" class="dir-btn">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    <span><span lang-en>Change Directory</span><span lang-fa>تغییر پوشه مادر</span></span>
+                  </button>
+                  <span id="openDirStatus" style="font-size:.75rem;"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- CARD 2: App & System Behavior (Prevent Sleep & Keep in Tray) -->
+            <div class="card-box" style="border-radius:0.85rem;padding:1.15rem 1.3rem;display:flex;flex-direction:column;justify-content:flex-start;gap:1.15rem;height:100%;box-sizing:border-box;">
+              <!-- Prevent Sleep Column -->
+              <div id="colPreventSleep">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  <span><span lang-en>Prevent Sleep</span><span lang-fa>روشن نگه داشتن مانیتور (Prevent Sleep)</span></span>
+                </h3>
+                <p style="font-size:.76rem;color:var(--text-dim);margin-bottom:.65rem;"><span lang-en>Keep display awake while app is running.</span><span lang-fa>روشن نگه داشتن مانیتور هنگام اجرای نرم‌افزار.</span></p>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;">
+                  <span class="switch"><input type="checkbox" id="preventSleepToggle"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <!-- Keep in Tray Column -->
+              <div id="colKeepInTray" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                  <span><span lang-en>Keep in Tray</span><span lang-fa>ماندن در سینی سیستم (Keep in Tray)</span></span>
+                </h3>
+                <p style="font-size:.76rem;color:var(--text-dim);margin-bottom:.65rem;">
+                  <span lang-en>Closing window minimizes app to system tray instead of exiting.</span>
+                  <span lang-fa>با زدن دکمه بستن (ضربدر)، برنامه به جای خروج به سینی سیستم (Tray) منتقل می‌شود.</span>
+                </p>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;" id="keepInTrayLabel">
+                  <span class="switch"><input type="checkbox" id="keepInTrayToggle"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+                <span id="trayDesktopOnlyNote" style="display:none;font-size:.72rem;color:var(--text-dim);margin-top:.4rem;">
+                  <span lang-en>Available on desktop only.</span>
+                  <span lang-fa>فقط در نسخه دسکتاپ در دسترس است.</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Standard Unboxed Settings List -->
+          <div class="gen-sections">
+            <!-- Section 1: Agent & Execution -->
+            <section class="gen-sec">
+              <div class="gen-sec-head" style="display:flex;align-items:center;gap:.45rem;">
+                <svg class="opt-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg>
+                <span><span lang-en>Agent &amp; Execution</span><span lang-fa>رفتار ایجنت و اجرا</span></span>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="subagentsToggle">
+                    <span><span lang-en>Sub-Agents (Parallel &amp; Isolated)</span><span lang-fa>ساب‌ایجنت‌ها (موازی و ایزوله)</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Allow the main agent to spawn isolated read/write Sub-Agents (using Git worktrees when available) for parallel tasks. Disabled by default to save tokens.</span><span lang-fa>اجازه به ایجنت اصلی برای اجرای ساب‌ایجنت‌های ایزوله (خواندن/نوشتن و موازی با Git Worktree). برای صرفه‌جویی در توکن به‌صورت پیش‌فرض غیرفعال است.</span></p>
+                </div>
+                <label class="gen-row-ctrl gen-switch-lbl">
+                  <span class="switch"><input type="checkbox" id="subagentsToggle"><span class="slider"></span></span>
+                  <span class="gen-switch-txt"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="gateRange">
+                    <span><span lang-en>Confidence Gate</span><span lang-fa>آستانه‌ی اطمینان</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>When confidence is below this threshold, the agent confirms intent before acting.</span><span lang-fa>در اطمینان کمتر از این درصد، ایجنت نیت پیام را مجدداً بررسی می‌کند.</span></p>
+                </div>
+                <div class="gen-row-ctrl gen-range-ctrl">
+                  <input type="range" id="gateRange" min="50" max="95" step="5" value="75" oninput="gateRangeLive()" />
+                  <span id="gateRangeVal" class="gen-range-val">75%</span>
+                </div>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="retryRange">
+                    <span><span lang-en>Agent Tool Retries</span><span lang-fa>دفعات تلاش مجدد ابزار</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Self-check attempts when a tool execution fails.</span><span lang-fa>دفعات تلاش مجدد و خودترمیمی پس از شکست اجرای ابزار.</span></p>
+                </div>
+                <div class="gen-row-ctrl gen-range-ctrl">
+                  <input type="range" id="retryRange" min="0" max="5" step="1" value="2" oninput="retryRangeLive()" />
+                  <span id="retryRangeVal" class="gen-range-val">2</span>
+                </div>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="advisorMaxUsesInput">
+                    <span><span lang-en>Advisor Max Uses (max_uses)</span><span lang-fa>حداکثر دفعات مشورت Advisor</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Maximum times the LLM Model can consult the Advisor model per turn (1–10).</span><span lang-fa>حداکثر دفعاتی که مدل LLM در هر نوبت می‌تواند از مدل Advisor مشورت بگیرد (۱ تا ۱۰).</span></p>
+                </div>
+                <div class="gen-row-ctrl">
+                  <span class="num-flag-badge"><span lang-en>max</span><span lang-fa>دفعه</span></span>
+                  <div class="custom-num-stepper">
+                    <input type="number" id="advisorMaxUsesInput" min="1" max="10" step="1" value="3" />
+                    <div class="stepper-actions">
+                      <button type="button" class="stepper-btn up" onclick="stepNumber('advisorMaxUsesInput',1)" tabindex="-1" title="Increase">
+                        <svg viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="stepper-btn down" onclick="stepNumber('advisorMaxUsesInput',-1)" tabindex="-1" title="Decrease">
+                        <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="preclearSkipToggle">
+                    <span><span lang-en>LLM Verification Skip (Preview)</span><span lang-fa>رد کردن وریفای LLM (پیش‌نمایش)</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>While a planned command is previewed, skip waiting for verification and run immediately.</span><span lang-fa>وقتی دستور برنامه‌ریزی‌شده پیش‌نمایش می‌شود، بدون انتظار برای وریفای LLM فوراً اجرا شود.</span></p>
+                </div>
+                <label class="gen-row-ctrl gen-switch-lbl">
+                  <span class="switch"><input type="checkbox" id="preclearSkipToggle" checked><span class="slider"></span></span>
+                  <span class="gen-switch-txt"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="diffAutoApplyToggle">
+                    <span><span lang-en>Auto-Apply File Edits</span><span lang-fa>اعمال خودکار تغییرات فایل</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Automatically write file edits to disk instead of holding them for manual approval.</span><span lang-fa>تغییرات فایل‌ها بلافاصله روی دیسک ذخیره شوند؛ در غیر این صورت نیازمند تأیید دستی است.</span></p>
+                </div>
+                <label class="gen-row-ctrl gen-switch-lbl">
+                  <span class="switch"><input type="checkbox" id="diffAutoApplyToggle" checked><span class="slider"></span></span>
+                  <span class="gen-switch-txt"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+            </section>
+
+            <!-- Section 2: Model Server Resiliency & Fallback -->
+            <section class="gen-sec">
+              <div class="gen-sec-head" style="display:flex;align-items:center;gap:.45rem;">
+                <svg class="opt-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span><span lang-en>Model Server Resiliency &amp; Fallback</span><span lang-fa>پایداری سرور مدل‌ها و جایگزینی</span></span>
+              </div>
+              <p class="gen-sec-note"><span lang-en>Handles rate limits (HTTP 429) and server errors across models. Local network drops pause without burning retries.</span><span lang-fa>مدیریت محدودیت نرخ (HTTP 429) و خطای سرورها؛ قطعی اینترنت بدون سوزاندن شانس‌های تلاش متوقف می‌شود.</span></p>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="multiProviderFallbackToggle">
+                    <span><span lang-en>Multi-Provider Fallback</span><span lang-fa>پشتیبان چندگانه پرووایدرها (Fallback)</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Automatically try alternative configured providers if the primary fails (off by default to prevent extra token spend).</span><span lang-fa>تلاش خودکار با سایر پرووایدرها در صورت خطای پرووایدر اصلی (پیش‌فرض غیرفعال برای جلوگیری از مصرف ناخواسته توکن).</span></p>
+                </div>
+                <label class="gen-row-ctrl gen-switch-lbl">
+                  <span class="switch"><input type="checkbox" id="multiProviderFallbackToggle"><span class="slider"></span></span>
+                  <span class="gen-switch-txt"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="expertNetworkRetriesInput">
+                    <span><span lang-en>Server Error Retries</span><span lang-fa>تعداد تلاش مجدد خطای سرور</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Maximum retry attempts when a model provider returns HTTP 429 or 5xx errors.</span><span lang-fa>تعداد دفعات تلاش مجدد هنگام دریافت خطاهای ۴۲۹ یا ۵xx از سرور مدل.</span></p>
+                </div>
+                <div class="gen-row-ctrl">
+                  <span class="num-flag-badge"><span lang-en>retry</span><span lang-fa>تلاش</span></span>
+                  <div class="custom-num-stepper">
+                    <input type="number" id="expertNetworkRetriesInput" min="3" max="50" step="1" value="10" />
+                    <div class="stepper-actions">
+                      <button type="button" class="stepper-btn up" onclick="stepNumber('expertNetworkRetriesInput',1)" tabindex="-1" title="Increase">
+                        <svg viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="stepper-btn down" onclick="stepNumber('expertNetworkRetriesInput',-1)" tabindex="-1" title="Decrease">
+                        <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="expertNetworkDelayInput">
+                    <span><span lang-en>Retry Delay Interval</span><span lang-fa>فاصله زمانی بین تلاش‌ها</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Wait interval before retrying after a temporary provider error.</span><span lang-fa>مدت زمان انتظار پیش از ارسال درخواست مجدد پس از خطای سرور.</span></p>
+                </div>
+                <div class="gen-row-ctrl">
+                  <span class="num-flag-badge"><span lang-en>second</span><span lang-fa>ثانیه</span></span>
+                  <div class="custom-num-stepper">
+                    <input type="number" id="expertNetworkDelayInput" min="1" max="60" step="1" value="2" />
+                    <div class="stepper-actions">
+                      <button type="button" class="stepper-btn up" onclick="stepNumber('expertNetworkDelayInput',1)" tabindex="-1" title="Increase">
+                        <svg viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="stepper-btn down" onclick="stepNumber('expertNetworkDelayInput',-1)" tabindex="-1" title="Decrease">
+                        <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gen-row">
+                <div class="gen-row-info">
+                  <label class="opt-title" for="autoRetryRateLimitToggle">
+                    <span><span lang-en>Auto-retry on rate limit</span><span lang-fa>تلاش مجدد خودکار هنگام لیمیت</span></span>
+                  </label>
+                  <p class="gen-row-desc"><span lang-en>Automatically count down (60s / 90s) and resume when a provider hits its rate limit.</span><span lang-fa>شروع تایمر خودکار (۶۰ و ۹۰ ثانیه) و ادامه کار هنگام رسیدن به محدودیت درخواست پروایدر.</span></p>
+                </div>
+                <div class="gen-row-ctrl">
+                  <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;">
+                    <span class="switch"><input type="checkbox" id="autoRetryRateLimitToggle" checked><span class="slider"></span></span>
+                    <span style="font-size:.82rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                  </label>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- APPEARANCE: theme & accents -->
+        <div class="tab-pane" id="paneAppearance">
+          <!-- Theme Mode Section -->
+          <div class="provider-section" style="margin-bottom:1.3rem;">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <span><span lang-en>Color Theme</span><span lang-fa>پوسته رنگی</span></span>
+            </h3>
+            <p style="font-size:.78rem;color:var(--text-dim);margin-bottom:.7rem;"><span lang-en>Choose between dark, light, or auto-detect from your system desktop.</span><span lang-fa>انتخاب بین حالت تیره، روشن یا تشخیص خودکار بر اساس تم سیستم‌عامل شما.</span></p>
+            <div class="lang-row" id="themePickerRow">
+              <button type="button" onclick="setTheme('dark')" id="btnThemeDark" class="active">
+                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                <span lang-en>Dark</span><span lang-fa>دارک (تیره)</span>
+              </button>
+              <button type="button" onclick="setTheme('light')" id="btnThemeLight">
+                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                <span lang-en>Light</span><span lang-fa>لایت (روشن)</span>
+              </button>
+              <button type="button" onclick="setTheme('system')" id="btnThemeSystem">
+                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <span lang-en>System</span><span lang-fa>سیستم (خودکار)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Accent Swatches Section -->
+          <div class="provider-section" style="margin-bottom:1.3rem;border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><path d="m12 2.69 5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+              <span><span lang-en>Accent color</span><span lang-fa>رنگ تم</span></span>
+            </h3>
+            <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Choose the primary accent color for the interface.</span><span lang-fa>انتخاب رنگ برجسته‌ی رابط کاربری.</span></p>
+            <div id="accentSwatches" style="display:flex;gap:.65rem;flex-wrap:wrap;margin-top:.75rem;"></div>
+          </div>
+
+          <!-- Touch Pan Scrolling Section (Moved from General) -->
+          <div class="provider-section" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1.2rem;flex-wrap:wrap;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v7M10 10.5V6a2 2 0 0 0-4 0v8a7 7 0 0 0 14 0v-4a2 2 0 0 0-4 0v1"/></svg>
+                  <span><span lang-en>Touch-style chat scrolling</span><span lang-fa>اسکرول لمسی صفحه چت</span></span>
+                </h3>
+                <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Grab & drag the empty areas of the chat page to pan the messages, like a phone.</span><span lang-fa>با گرفتن و کشیدن فضاهای خالی صفحه گفتگو، پیام‌ها مثل گوشی اسکرول میشوند.</span></p>
+              </div>
+              <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                <span class="switch"><input type="checkbox" id="panToggle" checked><span class="slider"></span></span>
+                <span style="font-size:.82rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Left Rail Visible Lines (Moved from General) -->
+          <div class="provider-section" style="margin-top:1.1rem;border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1.2rem;flex-wrap:wrap;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                  <span><span lang-en>Left Rail Visible Lines</span><span lang-fa>خطوط نمایان نوار پیام</span></span>
+                </h3>
+                <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Number of user message lines displayed on the left chat navigation rail.</span><span lang-fa>تعداد خطوط نمایش داده شده از پیام کاربر روی نوار پیمایش چپ.</span></p>
+              </div>
+              <div class="gen-row-ctrl gen-range-ctrl" style="flex-shrink:0;">
+                <input type="range" id="railRange" min="5" max="15" step="1" value="10" oninput="railRangeLive()" />
+                <span id="railRangeVal" class="gen-range-val">10</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat & Code Font Size -->
+          <div class="provider-section" style="margin-top:1.1rem;border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+              <span><span lang-en>Chat &amp; Code Font Size</span><span lang-fa>اندازه فونت چت و کد</span></span>
+            </h3>
+            <p style="font-size:.78rem;color:var(--text-dim);margin-bottom:.7rem;"><span lang-en>Adjust text size for chat messages and code blocks.</span><span lang-fa>تنظیم اندازه متن پیام‌های گفتگو و بلوک‌های کد.</span></p>
+            <div class="lang-row" id="fontSizePickerRow">
+              <button type="button" onclick="setFontSize('small')" id="btnFontSmall">
+                <span lang-en>Small</span><span lang-fa>کوچک</span>
+              </button>
+              <button type="button" onclick="setFontSize('default')" id="btnFontDefault" class="active">
+                <span lang-en>Default</span><span lang-fa>پیش‌فرض</span>
+              </button>
+              <button type="button" onclick="setFontSize('large')" id="btnFontLarge">
+                <span lang-en>Large</span><span lang-fa>بزرگ</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Reduced Motion -->
+          <div class="provider-section" style="margin-top:1.1rem;border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1.2rem;flex-wrap:wrap;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4V8z"/></svg>
+                  <span><span lang-en>Reduced Motion</span><span lang-fa>کاهش انیمیشن‌ها</span></span>
+                </h3>
+                <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Minimize UI animations and transitions for faster visual response.</span><span lang-fa>کاهش یا غیرفعال‌سازی انیمیشن‌ها و افکت‌های حرکتی رابط کاربری برای سرعت بیشتر.</span></p>
+              </div>
+              <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                <span class="switch"><input type="checkbox" id="reducedMotionToggle"><span class="slider"></span></span>
+                <span style="font-size:.82rem;font-weight:600;"><span lang-en>Disabled</span><span lang-fa>غیرفعال</span></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Auto-collapse Thinking / Tool Details -->
+          <div class="provider-section" style="margin-top:1.1rem;border-top:1px solid rgba(255,255,255,0.06);padding-top:1.1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1.2rem;flex-wrap:wrap;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                  <span><span lang-en>Auto-collapse Thinking &amp; Tool Details</span><span lang-fa>بستن خودکار جزئیات تفکر و ابزارها</span></span>
+                </h3>
+                <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Automatically collapse tool execution and reasoning steps after a response completes.</span><span lang-fa>جمع‌شدن خودکار مراحل تفکر مدل و اجرای ابزارها پس از پایان پاسخ.</span></p>
+              </div>
+              <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                <span class="switch"><input type="checkbox" id="autoCollapseToggle" checked><span class="slider"></span></span>
+                <span style="font-size:.82rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- NOTIFICATIONS -->
+        <div class="tab-pane" id="paneNotifications">
+          <!-- OS Desktop Notifications Card -->
+          <div class="card-box" style="margin-bottom:1rem;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.07);border-radius:0.85rem;padding:1.1rem 1.3rem;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                  <span><span lang-en>OS Desktop Notifications</span><span lang-fa>اعلان‌های دسکتاپ سیستم‌عامل</span></span>
+                </h3>
+                <p style="font-size:.76rem;color:var(--text-dim);margin-bottom:.4rem;"><span lang-en>Receive standard OS desktop notifications when Decia finishes working while you are in another tab or application.</span><span lang-fa>دریافت اعلان استاندارد سیستم‌عامل هنگام پایان کار ایجنت در صورتی که در پنجره یا تب دیگری باشید.</span></p>
+                <div id="desktopNotifStatus" style="font-size:.73rem;color:var(--text-dim);margin-top:.2rem;"></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:.75rem;margin-top:.2rem;">
+                <button type="button" id="btnTestNotif" onclick="testNotificationClick()" class="notif-test-btn">
+                  <span lang-en>Test</span><span lang-fa>تست اعلان</span>
+                </button>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;">
+                  <span class="switch"><input type="checkbox" id="desktopNotifToggle" onchange="toggleDesktopNotif(this.checked)"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Notification Sound & Volume Card -->
+          <div class="card-box" style="margin-bottom:1rem;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.07);border-radius:0.85rem;padding:1.1rem 1.3rem;">
+            <!-- Sound Master Toggle -->
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:1rem;">
+              <div style="flex:1;min-width:240px;">
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.35rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  <span><span lang-en>Notification Sound</span><span lang-fa>صدای اعلان</span></span>
+                </h3>
+                <p style="font-size:.76rem;color:var(--text-dim);"><span lang-en>Play an audio chime alert when the agent finishes working (default: off).</span><span lang-fa>پخش صدای زنگ هنگام پایان کار ایجنت (پیش‌فرض: غیرفعال).</span></p>
+              </div>
+              <div style="display:flex;align-items:center;gap:.75rem;margin-top:.2rem;">
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;">
+                  <span class="switch"><input type="checkbox" id="desktopNotifSoundToggle" onchange="toggleDesktopNotifSound(this.checked)"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Volume Control Section -->
+            <div id="notifVolumeBox" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:0.9rem;transition:opacity .2s;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem;">
+                <label class="opt-title" style="font-size:.78rem;font-weight:600;display:flex;align-items:center;gap:.4rem;">
+                  <svg class="opt-icon" style="width:14px;height:14px;" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  <span><span lang-en>Alert Volume</span><span lang-fa>میزان درصد صدای نوتیف</span></span>
+                </label>
+                <div style="display:flex;align-items:center;gap:.5rem;">
+                  <span id="notifVolumeVal" style="min-width:2.4rem;text-align:right;font-weight:700;color:var(--accent);font-size:.8rem;">70%</span>
+                  <button type="button" onclick="playTestChime()" class="notif-test-btn" style="padding:.25rem .55rem;font-size:.72rem;">
+                    <span lang-en>Play Sound</span><span lang-fa>پخش صدا</span>
+                  </button>
+                </div>
+              </div>
+              <p style="font-size:.73rem;color:var(--text-dim);margin-bottom:.55rem;"><span lang-en>Adjust the notification sound volume percentage.</span><span lang-fa>تنظیم درصد بلندی صدای هشدار پایان کار ایجنت.</span></p>
+              <div style="display:flex;align-items:center;gap:.7rem;">
+                <span style="font-size:.72rem;color:var(--text-dim);">0%</span>
+                <input type="range" id="notifVolumeRange" min="0" max="100" step="5" value="70" style="flex:1;cursor:pointer;" oninput="notifVolumeLive(this.value)" />
+                <span style="font-size:.72rem;color:var(--text-dim);">100%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Windows / OS Banner Guidance Tip -->
+          <div style="padding:.75rem 1rem;background:rgba(255,255,255,0.02);border:1px dashed rgba(255,255,255,0.08);border-radius:0.75rem;font-size:.73rem;color:var(--text-dim);line-height:1.5;">
+            <div style="font-weight:600;margin-bottom:.25rem;color:var(--text);display:flex;align-items:center;gap:.35rem;">
+              <svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span><span lang-en>Desktop Toast Banner Troubleshooting</span><span lang-fa>راهنمای نمایش بنر روی دسکتاپ ویندوز</span></span>
+            </div>
+            <span><span lang-en>If notifications go directly into the Windows Notification Center without showing an on-screen toast popup: In Windows Settings > System > Notifications > click your browser name > ensure "Show notification banners" is turned ON, and make sure Windows "Focus Assist / Do Not Disturb" is turned OFF.</span><span lang-fa>اگر اعلان‌ها به صورت بنر در گوشه دسکتاپ دیده نمی‌شوند و مستقیم به آرشیو ویندوز می‌روند: در تنظیمات ویندوز به مسیر Settings &gt; System &gt; Notifications رفته، روی نام مرورگر خود کلیک کرده و گزینه "Show notification banners" را فعال نمایید؛ همچنین مطمئن شوید قابلیت Focus Assist یا Do Not Disturb ویندوز فعال نباشد.</span></span>
+          </div>
+        </div>
+
+        <!-- PROVIDERS -->
+        <div class="tab-pane" id="paneProviders">
+          <!-- Top Row: Connection Test (Left) & Add Provider (Right) -->
+          <div class="prov-top-row" style="margin-bottom:0.9rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.7rem;">
+            <div class="active-conn-test-box">
+              <button type="button" id="btnActiveConnTest" class="prov-test active-conn-test-btn" onclick="runActiveConnectionTest(this)">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                <span lang-en>Test Connection</span><span lang-fa>تست کانکشن</span>
+              </button>
+              <div style="display:inline-flex;align-items:center;gap:0.25rem;color:var(--text-dim);font-size:0.75rem;user-select:none;">
+                <span><span lang-en>Status:</span><span lang-fa>وضعیت:</span></span>
+                <span id="activeConnStatus" class="conn-stat-container">
+                  <span class="conn-stat-badge stat-waiting"><span lang-en>Unknown</span><span lang-fa>نامعلوم</span></span>
+                </span>
+              </div>
+            </div>
+
+            <button class="link-btn" onclick="openProviderPicker()" style="display:inline-flex;align-items:center;gap:0.4rem;padding:0.42rem 0.95rem;border-radius:0.55rem;font-weight:600;font-size:0.82rem;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 15%,transparent),color-mix(in srgb,var(--accent2) 15%,transparent));border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);color:var(--text);">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <span lang-en>Add provider</span><span lang-fa>افزودن ارائه‌دهنده</span>
+            </button>
+          </div>
+
+          <!-- Second Row: Title Generator (underneath Connection Test) -->
+          <div class="prov-title-gen-row" style="margin-bottom:1rem;display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+            <label for="autoNamingModelSelect" style="display:inline-flex;align-items:center;font-size:0.78rem;font-weight:600;color:var(--text);user-select:none;cursor:default;">
+              <span style="display:inline-flex;align-items:center;">Title Generator model<span class="feature-exclusive-badge title-generator-tip" data-tip-en="Select an AI model for automatically naming new sessions" data-tip-fa="مدلی را جهت نام‌گذاری اتومات سشن جدید انتخاب کنید" title="Select an AI model for automatically naming new sessions" aria-label="Help"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>:</span>
+            </label>
+            <select id="autoNamingModelSelect" class="auto-select" onchange="onAutoNamingModelChange(this.value)" style="width:168px;max-width:168px;height:32px;font-size:0.78rem;padding-top:0.25rem;padding-bottom:0.25rem;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;" aria-label="Auto name session model">
+              <option value="">Disable</option>
+            </select>
+          </div>
+
+          <!-- Divider separating top options from provider cards list -->
+          <div class="prov-divider" style="margin:1rem 0 1.15rem 0;border-top:1px solid rgba(255,255,255,0.07);"></div>
+
+          <div id="providerList" class="provider-grid"></div>
+        </div>
+
+        <!-- FEATURES -->
+        <div class="tab-pane" id="paneFeatures">
+          <div class="provider-section">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span><span lang-en>Features & Capabilities</span><span lang-fa>ویژگی‌ها و قابلیت‌ها</span></span>
+            </h3>
+            <p style="font-size:.76rem;color:var(--text-dim);margin-bottom:1.1rem;">
+              <span lang-en>Configure modular agent capabilities, developer tools, and intelligent runtime features.</span>
+              <span lang-fa>مدیریت و فعال‌سازی قابلیت‌های ماژولار، ابزارهای توسعه و ویژگی‌های هوشمند ایجنت.</span>
+            </p>
+
+            <!-- GROUP 1: Web & Search Capabilities (Web Search + Web Fetch) -->
+            <div style="margin-bottom:1.1rem;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:0.9rem 1rem;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <span><span lang-en>Web Search (DuckDuckGo)</span><span lang-fa>جستجوی وب (DuckDuckGo)</span></span>
+                    <span class="feature-exclusive-badge" data-tip-en="Cannot be active simultaneously with Browser Automation" data-tip-fa="نمی‌تواند همزمان با اتوماسیون مرورگر فعال باشد" title="Cannot be active simultaneously with Browser Automation" aria-label="Exclusivity note">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    </span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Enable real-time online web searches via DuckDuckGo for documentation, package research, and error solutions.</span>
+                    <span lang-fa>امکان جستجوی زنده در وب از طریق DuckDuckGo برای دریافت مستندات، پکیج‌ها و خطاهای جدید.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="webSearchToggle" onchange="onWebSearchToggleChange(this.checked)" checked><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <!-- Web Fetch (Page Reader) -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <span><span lang-en>Web Fetch (Page Reader)</span><span lang-fa>واکشی صفحات وب (Web Fetch)</span></span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Allow the agent to fetch and inspect the full text content of specific webpages and URLs found during search.</span>
+                    <span lang-fa>امکان بررسی و خواندن محتوای کامل صفحات وب و لینک‌های موجود در نتایج جستجو توسط ایجنت.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="webFetchToggle" checked><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <!-- Browser Automation -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <span><span lang-en>Browser Automation</span><span lang-fa>اتوماسیون مرورگر تعاملی</span></span>
+                    <span class="feature-exclusive-badge" data-tip-en="Cannot be active simultaneously with Web Search" data-tip-fa="نمی‌تواند همزمان با جستجوی وب فعال باشد" title="Cannot be active simultaneously with Web Search" aria-label="Exclusivity note">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    </span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Enables the in-app interactive Browser tab and tools. Allows the agent to open sites, click, type, scroll, and bypass bot detection with ultra-low token consumption.</span>
+                    <span lang-fa>فعال‌سازی تب و ابزارهای مرورگر تعاملی درون برنامه؛ امکان ورود به سایت‌ها، کلیک، تایپ، اسکرول و دور زدن ضدربات با مصرف توکن حداقلی.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="browserAutomationToggle" onchange="onBrowserAutomationToggleChange(this.checked)"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- GROUP 2: Code Intelligence & Self-Healing -->
+            <div style="margin-bottom:1.1rem;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:0.9rem 1rem;">
+              <!-- Semantic Code Indexing -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><path d="m8 11 2 2 4-4"/></svg>
+                    <span><span lang-en>Semantic Code Indexing (BM25)</span><span lang-fa>نمایه‌سازی و جستجوی معنایی کد (BM25)</span></span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Instant 0-token BM25 indexing over project symbols, functions, types, and docstrings for pinpoint code discovery.</span>
+                    <span lang-fa>نمایه‌سازی محلی و فوق‌سریع کدبیس بدون مصرف توکن با الگوریتم BM25 جهت یافتن دقیق توابع، نمادها و کامپوننت‌ها.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="semanticIndexingToggle" checked><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <!-- Structural Symbol Search -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                    <span><span lang-en>Structural Symbol Search</span><span lang-fa>جستجوی ساختاری نمادها و تعاریف کد</span></span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Scans functions, structs, classes, and definitions across project files with 0 token cost alongside BM25.</span>
+                    <span lang-fa>اسکن مستقیم توابع، کلاس‌ها و ساختارهای کد در فایل‌های پروژه بدون مصرف توکن در کنار جستجوی BM25.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="structuralSearchToggle" checked><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+
+              <!-- Hybrid Vector Semantic Search -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                    <span><span lang-en>Hybrid Vector Semantic Search</span><span lang-fa>جستجوی معنایی برداری ترکیبی</span></span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>QMD-style local vector embeddings fused with BM25 for conceptual code search.</span>
+                    <span lang-fa>امبدینگ برداری محلی (QMD-style) ترکیب‌شده با BM25 برای جستجوی مفهومی کد.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="vectorSemanticToggle" onchange="onVectorSemanticToggleChange(this)"><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;color:var(--text-dim);"><span lang-en>Disabled</span><span lang-fa>غیرفعال</span></span>
+                </label>
+              </div>
+
+              <!-- Agentic Auto-Healing -->
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
+                <div>
+                  <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
+                    <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><path d="M11 2a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h5v5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-5h5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-5V4a2 2 0 0 0-2-2z"/></svg>
+                    <span><span lang-en>Agentic Auto-Healing</span><span lang-fa>خودترمیمی خودکار کد (Auto-Healing)</span></span>
+                  </h4>
+                  <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                    <span lang-en>Automatically runs compiler & test checks (cargo, npm, pytest) after code edits, iteratively fixing errors until clean.</span>
+                    <span lang-fa>اجرای خودکار بررسی کامپایلر و تست‌ها پس از ادیت کد، و رفع خودکار خطاهای پیش‌آمده تا زمان رفع کامل ارور.</span>
+                  </p>
+                </div>
+                <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                  <span class="switch"><input type="checkbox" id="autoHealingToggle" checked><span class="slider"></span></span>
+                  <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MCP SERVERS -->
+        <div class="tab-pane" id="paneMcp">
+          <div class="provider-section">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M7 10v4M10 7h4M14 17h-4M17 14v-4"/></svg>
+              <span><span lang-en>Model Context Protocol (MCP)</span><span lang-fa>پروتکل کانتکست مدل (MCP)</span></span>
+            </h3>
+            <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Connect external MCP tool servers. Supports stdio (local commands with custom arguments) and HTTP/SSE endpoints.</span><span lang-fa>اتصال به سرورهای تخصصی MCP جهت گسترش ابزارها. از ترنسپورت‌های stdio (دستورات محلی با آرگومان دلخواه) و HTTP/SSE پشتیبانی می‌کند.</span></p>
+            <div class="prov-add-row" style="margin-top:.8rem;">
+              <button class="link-btn" onclick="addMcpServer()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span lang-en>Add MCP Server</span><span lang-fa>افزودن سرور MCP</span>
+              </button>
+            </div>
+          </div>
+          <div id="mcpServerList" style="margin-top:.6rem;"></div>
+        </div>
+
+        <!-- NETWORK -->
+        <div class="tab-pane" id="paneNetwork">
+          <div class="card-box" style="margin-bottom:1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+              <div>
+                <h3 class="opt-title" style="font-weight:700;font-size:.9rem;margin-bottom:.25rem;display:flex;align-items:center;gap:0.5rem;">
+                  <svg class="opt-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <span><span lang-en>Proxy Mode</span><span lang-fa>حالت پراکسی</span></span>
+                </h3>
+                <p style="font-size:.76rem;color:var(--text-dim);margin:0;">
+                  <span lang-en>Route all agent internet traffic (LLM providers, decision engine, web search) through an internal proxy.</span>
+                  <span lang-fa>پراکسی کردن شبکه داخلی ایجنت (اتصال مدل‌های LLM، تصمیم‌گیری و جستجوی وب از طریق پراکسی).</span>
+                </p>
+              </div>
+              <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                <span class="switch"><input type="checkbox" id="proxyToggle" onchange="toggleProxyUI(this.checked)"><span class="slider"></span></span>
+                <span style="font-size:.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
+              </label>
+            </div>
+
+            <!-- Proxy Config Box -->
+            <div id="proxyConfigBox" style="transition:opacity 0.2s;overflow:hidden;margin-top:0.85rem;padding-top:0.85rem;border-top:1px solid var(--border);opacity:0.45;pointer-events:none;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:1rem;margin-bottom:1rem;">
+                <div class="field" style="margin-top:0;">
+                  <label><span lang-en>Connection Type</span><span lang-fa>نوع اتصال</span></label>
+                  <select id="proxyProtocol" class="auto-select" style="width:100%;height:38px;padding:0 0.65rem;">
+                    <option value="http">HTTP / HTTPS</option>
+                    <option value="socks5">SOCKS5</option>
+                  </select>
+                </div>
+                <div class="field" style="margin-top:0;">
+                  <label><span lang-en>Proxy Host / IP</span><span lang-fa>آدرس پراکسی</span></label>
+                  <input type="text" id="proxyHost" placeholder="127.0.0.1" oninput="this.value = this.value.replace(/[^0-9.]/g, '')" style="height:38px;font-family:monospace;" />
+                </div>
+                <div class="field" style="margin-top:0;">
+                  <label><span lang-en>Port</span><span lang-fa>پورت</span></label>
+                  <input type="text" id="proxyPort" inputmode="numeric" placeholder="1080" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 5)" style="height:38px;font-family:monospace;" />
+                </div>
+              </div>
+
+              <!-- Actions & Status Row -->
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;padding-top:0.4rem;">
+                <button type="button" class="seg-btn" id="btnTestProxy" onclick="testProxyConnection()">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <span lang-en>Test Connection</span><span lang-fa>تست اتصال</span>
+                </button>
+                <div id="proxyTestStatusText" style="font-size:0.8rem;display:inline-flex;align-items:center;gap:0.35rem;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PLATFORM -->
+        <div class="tab-pane" id="panePlatform">
+          <div class="card-box">
+            <h3 class="opt-title" style="font-weight:700;font-size:.88rem;color:var(--text);margin-bottom:.3rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span><span lang-en>Runtime Platform</span><span lang-fa>بستر اجرای عامل</span></span>
+            </h3>
+            <div id="platformRows"></div>
+            <p class="hint" style="margin-top:.6rem;"><span lang-en>Display information only — detected live from the running agent.</span><span lang-fa>فقط جنبه نمایشی دارد — به‌صورت زنده از عامل در حال اجرا خوانده می‌شود.</span></p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Provider picker ("Add another") -->
+<div class="pv-overlay" id="pvOverlay" onclick="if(shouldCloseBackdrop(event,this))closeProviderPicker()">
+  <div class="pv-window">
+    <div class="pv-head">
+      <b><span lang-en>Add provider</span><span lang-fa>افزودن تأمین‌کننده</span></b>
+    </div>
+    <div class="pv-searchwrap">
+      <input id="pvSearch" name="pv_search_filter" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-form-type="other" aria-autocomplete="none" placeholder="Search…" oninput="renderPickList()" />
+    </div>
+    <div id="pvList" class="pv-list"></div>
+  </div>
+</div>
+
+<!-- Set API key modal: masked password entry, key never rendered anywhere -->
+<div class="pv-overlay" id="kvOverlay" onclick="if(shouldCloseBackdrop(event,this))closeKeyModal()">
+  <div class="pv-window" style="width:min(400px,92vw);">
+    <div class="pv-head">
+      <b id="kvTitle"><span lang-en>API key</span><span lang-fa>کلید API</span></b>
+    </div>
+    <div style="padding:1rem;display:flex;flex-direction:column;gap:.7rem;">
+      <div class="kv-inwrap">
+        <input id="kvInput" type="password" autocomplete="off" spellcheck="false" />
+      </div>
+      <p class="hint" style="margin:0;"><span lang-en>Typed as a password (always hidden). Stored locally encrypted at rest — never shown again and never sent to third parties beyond the provider itself. Setting a new key replaces the old one.</span><span lang-fa>به‌صورت رمز وارد می‌شود (همیشه مخفی). محلی و رمزنگاری‌شده ذخیره می‌شود — دوباره نمایش داده نمی‌شود و به‌جز خود پروایدر به هیچ ثالثی نمی‌رود. کلید جدید جای کلید قبلی را می‌گیرد.</span></p>
+      <div class="kv-actions">
+        <button onclick="closeKeyModal()"><span lang-en>Cancel</span><span lang-fa>بستن</span></button>
+        <button class="kv-save" onclick="saveProviderKey()"><span lang-en>Set key</span><span lang-fa>تنظیم کلید</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Provider Configuration Modal (Dedicated modal for adding or configuring provider settings) -->
+<div class="pv-overlay" id="provConfigOverlay" style="z-index:280;" onclick="if(shouldCloseBackdrop(event,this))closeProviderConfigModal()">
+  <div class="pv-window" style="width:min(620px,94vw);max-height:86vh;display:flex;flex-direction:column;">
+    <div class="pv-head">
+      <div style="display:flex;align-items:center;gap:.6rem;min-width:0;">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+        <b id="provConfigTitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Provider Settings</b>
+      </div>
+    </div>
+    <div id="provConfigBody" style="padding:1.15rem 1.3rem;overflow-y:auto;display:flex;flex-direction:column;gap:1.1rem;flex:1;">
+    </div>
+    <div class="pv-foot" style="display:flex;justify-content:flex-end;align-items:center;gap:.6rem;padding:0.85rem 1.3rem;border-top:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.015);">
+      <button type="button" class="dir-btn" onclick="closeProviderConfigModal()"><span lang-en>Cancel</span><span lang-fa>انصراف</span></button>
+      <button type="button" id="provConfigSaveBtn" class="link-btn" onclick="submitProviderConfigModal()" style="background:linear-gradient(135deg,var(--accent),var(--accent2));color:#060b14;font-weight:700;padding:.45rem 1.25rem;border-radius:.55rem;border:none;cursor:pointer;">
+        <span id="provConfigSaveBtnText">Save</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Custom In-App Confirmation Modal (app-ready, independent of browser prompts) -->
+<div class="pv-overlay" id="confirmOverlay" onclick="if(shouldCloseBackdrop(event,this))confirmClose(false)">
+  <div class="pv-window" style="width:min(420px,92vw);">
+    <div class="pv-head">
+      <b><span lang-en>Confirmation</span><span lang-fa>تأیید بازگشت</span></b>
+    </div>
+    <div style="padding:1.15rem;display:flex;flex-direction:column;gap:1.15rem;">
+      <p id="confirmMsg" style="margin:0;font-size:0.88rem;line-height:1.6;color:var(--text);"></p>
+      <label class="confirm-option-row" id="confirmOptionRevertFiles">
+        <span class="custom-checkbox">
+          <input type="checkbox" id="confirmRevertFilesChk" checked>
+          <span class="chk-box">
+            <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+          </span>
+        </span>
+        <span class="confirm-option-label">
+          <span lang-en>Revert file modifications</span>
+          <span lang-fa>برگرداندن تغییرات فایل‌ها</span>
+        </span>
+      </label>
+      <div class="kv-actions">
+        <button type="button" onclick="confirmClose(false)"><span lang-en>Cancel</span><span lang-fa>انصراف</span></button>
+        <button type="button" class="confirm-ok-btn" id="confirmOkBtn" onclick="confirmClose(true)"><span lang-en>Revert</span><span lang-fa>تأیید و بازگشت</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Diff Viewer Modal Dialog -->
+<div class="diff-modal-overlay" id="diffModalOverlay" onclick="if(shouldCloseBackdrop(event,this))closeDiffModal()">
+  <div class="diff-modal-window">
+    <div class="diff-modal-head">
+      <div class="diff-modal-title">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <span class="diff-modal-file" id="diffModalFile">—</span>
+        <span class="diff-stats-badge" id="diffModalBadge">
+          <span class="diff-badge-add" id="diffModalAdd">+0</span>
+          <span class="diff-badge-rem" id="diffModalRem">-0</span>
+        </span>
+      </div>
+      <div class="diff-modal-legend">
+        <span class="diff-legend-item"><span class="diff-legend-swatch mod-old"></span><span lang-en>Modified (old)</span><span lang-fa>تغییر یافته (قدیمی)</span></span>
+        <span class="diff-legend-item"><span class="diff-legend-swatch del"></span><span lang-en>Deleted</span><span lang-fa>حذف شده</span></span>
+        <span class="diff-legend-item"><span class="diff-legend-swatch mod-new"></span><span lang-en>Modified (new)</span><span lang-fa>تغییر یافته (جدید)</span></span>
+        <span class="diff-legend-item"><span class="diff-legend-swatch add"></span><span lang-en>Added</span><span lang-fa>اضافه شده</span></span>
+      </div>
+      <div class="diff-modal-actions" id="diffModalActions" style="display:none;align-items:center;gap:8px;margin-right:12px;margin-left:12px;">
+        <button type="button" class="capsule-btn" id="diffBtnApply" onclick="applyCurrentDiffModal()" style="background:var(--accent);color:#0f172a;font-weight:700;padding:5px 14px;border-radius:6px;border:none;cursor:pointer;font-size:0.78rem;">
+          <span lang-en>Apply</span><span lang-fa>اعمال تغییرات</span>
+        </button>
+        <button type="button" class="capsule-btn" id="diffBtnReject" onclick="rejectCurrentDiffModal()" style="background:rgba(239,68,68,0.2);color:#ef4444;font-weight:600;padding:5px 10px;border-radius:6px;border:1px solid rgba(239,68,68,0.3);cursor:pointer;font-size:0.78rem;">
+          <span lang-en>Discard</span><span lang-fa>رد کردن</span>
+        </button>
+      </div>
+    </div>
+    <div class="diff-modal-body-wrap" style="position:relative;flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden;">
+      <div class="diff-modal-body" id="diffModalBody"></div>
+      <div class="diff-nav-float" id="diffNavFloat" style="display:none;">
+        <button type="button" class="diff-nav-btn is-hidden" id="diffNavPrevBtn" onclick="diffJumpPrev()" aria-label="Previous change" data-tip-en="Previous change" data-tip-fa="تغییر قبلی">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+        </button>
+        <button type="button" class="diff-nav-btn is-hidden" id="diffNavNextBtn" onclick="diffJumpNext()" aria-label="Next change" data-tip-en="Next change" data-tip-fa="تغییر بعدی">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Terminal & Monitored Processes Modal Window -->
+<div class="terminal-modal-overlay" id="terminalModalOverlay" onclick="if(shouldCloseBackdrop(event,this))closeTerminalDrawer()">
+  <div class="terminal-window" id="terminalWindow">
+    <div class="terminal-head">
+      <div class="terminal-title-group">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"/>
+          <line x1="12" y1="19" x2="20" y2="19"/>
+        </svg>
+        <span class="terminal-title"><span lang-en>Terminal</span><span lang-fa>ترمینال</span></span>
+        <span class="terminal-proj-badge" id="terminalProjBadge">—</span>
+      </div>
+      <div class="terminal-process-selector-wrap">
+        <div class="terminal-dropdown-anchor" id="terminalDropdownAnchor">
+          <button type="button" class="term-dropdown-btn" id="terminalProcBtn" onclick="toggleTerminalDropdown(event)">
+            <span class="term-proc-dot idle" id="terminalProcDot"></span>
+            <span class="term-proc-label" id="terminalProcLabel">No active processes</span>
+            <span class="term-proc-tag completed" id="terminalStatusTag">IDLE</span>
+            <svg class="term-proc-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="term-dropdown-menu" id="terminalDropdownMenu">
+            <div class="term-menu-section" id="termActiveSection">
+              <div class="term-menu-header">
+                <span lang-en>Active Processes</span>
+                <span lang-fa>فرآیندهای در حال اجرا</span>
+                <span class="term-badge-count" id="termActiveCount">0</span>
+              </div>
+              <div class="term-menu-list" id="termActiveList"></div>
+            </div>
+            <div class="term-menu-divider" id="termMenuDivider"></div>
+            <div class="term-menu-section" id="termHistorySection">
+              <div class="term-menu-header" style="justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span lang-en>Previous Logs</span>
+                  <span lang-fa>لاگ‌های قبلی</span>
+                  <span class="term-badge-count" id="termHistoryCount">0</span>
+                </div>
+                <button type="button" class="term-menu-clear-btn" onclick="clearAllFinishedTerminals(event)" title="Clear finished logs">
+                  <span lang-en>Clear All</span>
+                  <span lang-fa>پاک‌سازی همه</span>
+                </button>
+              </div>
+              <div class="term-menu-list" id="termHistoryList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="terminal-actions">
+        <button type="button" class="term-btn danger" id="terminalStopBtn" onclick="killSelectedTerminalProc()" disabled title="Stop running process">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          <span lang-en>Stop</span><span lang-fa>توقف</span>
+        </button>
+        <button type="button" class="term-btn" onclick="copyTerminalLogs()" title="Copy logs to clipboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span lang-en>Copy</span><span lang-fa>کپی</span>
+        </button>
+        <button type="button" class="term-btn" onclick="clearTerminalLogs()" title="Clear terminal screen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span lang-en>Clear</span><span lang-fa>پاکسازی</span>
+        </button>
+        <button type="button" class="term-btn" id="terminalMaxBtn" onclick="toggleTerminalMax()" title="Maximize / Restore">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="terminal-info-bar">
+      <div class="terminal-info-left">
+        <span id="terminalInfoCmd">Ready</span>
+      </div>
+      <div class="terminal-info-right">
+        <span id="terminalInfoPid">PID: —</span>
+        <span id="terminalInfoCwd">CWD: —</span>
+      </div>
+    </div>
+    <div class="terminal-body" id="terminalBody" onclick="focusTerminalInlineInput(event)">
+      <div class="term-empty">
+        <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.5;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <div><span lang-en>No terminal activity recorded yet.</span><span lang-fa>هنوز فعالیت ترمینالی ثبت نشده است.</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Automations & Scheduled Loops Modal Window -->
+<div class="terminal-modal-overlay" id="automationModalOverlay" onclick="if(shouldCloseBackdrop(event,this))closeAutomationDrawer()">
+  <div class="terminal-window" id="automationWindow" style="max-width:760px;height:min(580px,82vh);display:flex;flex-direction:column;">
+    <div class="terminal-head">
+      <div class="terminal-title-group">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+        <span class="terminal-title"><span lang-en>Automations</span><span lang-fa>اتوماسیون‌ها</span></span>
+        <span class="term-badge-count" id="automationTotalCount">0</span>
+      </div>
+      <div class="terminal-actions">
+        <button type="button" class="term-btn" onclick="openNewAutomationForm()" style="background:var(--accent);color:#060b14;font-weight:700;border:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span lang-en>New Automation</span><span lang-fa>اتوماسیون جدید</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Inline Form for Create / Edit -->
+    <div class="auto-form-pane" id="autoFormPane" style="display:none;">
+      <div class="auto-form-title" id="autoFormTitle"><span lang-en>Create Automation</span><span lang-fa>ایجاد اتوماسیون جدید</span></div>
+      <input type="hidden" id="autoFormId" value="">
+      <div class="auto-form-row">
+        <div class="auto-form-field" style="flex:2;min-width:160px;">
+          <label><span lang-en>Name</span><span lang-fa>نام حلقه</span></label>
+          <input type="text" id="autoFormName" class="auto-input" placeholder="e.g. Periodic Health Check">
+        </div>
+        <div class="auto-form-field" style="flex:2;min-width:150px;">
+          <label><span lang-en>Target Session</span><span lang-fa>سشن هدف</span></label>
+          <select id="autoFormSession" class="auto-select"></select>
+        </div>
+        <div class="auto-form-field" style="flex:1.5;min-width:130px;">
+          <label><span lang-en>Interval</span><span lang-fa>بازه زمانی (حداقل ۵ دقیقه)</span></label>
+          <div class="auto-interval-group">
+            <input type="number" id="autoFormIntervalNum" class="auto-input auto-num-input" min="5" value="30">
+            <select id="autoFormIntervalUnit" class="auto-select"></select>
+          </div>
+        </div>
+        <div class="auto-form-field" style="flex:1.2;min-width:100px;">
+          <label><span lang-en>Max Runs</span><span lang-fa>سقف تکرار (اختیاری)</span></label>
+          <input type="number" id="autoFormMaxRuns" class="auto-input auto-num-input" min="1" placeholder="∞">
+        </div>
+      </div>
+      <div class="auto-form-field" style="margin-top:6px;">
+        <label><span lang-en>Prompt (Optional)</span><span lang-fa>پرامپت اختیاری (برای ارتباط پنهان و بدون پرامپت، خالی بگذارید)</span></label>
+        <textarea id="autoFormPrompt" class="auto-textarea" rows="2" placeholder="Leave empty for silent handshake. Or enter prompt to execute in session."></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+        <button type="button" class="term-btn" onclick="cancelAutomationForm()"><span lang-en>Cancel</span><span lang-fa>انصراف</span></button>
+        <button type="button" class="term-btn" onclick="submitAutomationForm()" style="background:var(--accent);color:#060b14;font-weight:700;border:none;"><span lang-en>Save</span><span lang-fa>ذخیره</span></button>
+      </div>
+    </div>
+
+    <!-- Automations List -->
+    <div class="auto-list-container" id="autoListContainer">
+      <div class="term-empty" id="autoEmptyState" style="display:none;padding:2.5rem 1rem;">
+        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.4;">
+          <circle cx="12" cy="12" r="9"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+        <div style="margin-top:8px;font-size:0.85rem;color:var(--text-dim);"><span lang-en>No automations configured yet.</span><span lang-fa>هنوز هیچ اتوماسیونی ثبت نشده است.</span></div>
+      </div>
+      <div class="auto-cards-list" id="autoCardsList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Project's Memory Modal Window -->
+<div class="terminal-modal-overlay" id="mindModalOverlay" onclick="if(shouldCloseBackdrop(event,this))closeMindDrawer()">
+  <div class="terminal-window" id="mindWindow" style="max-width:760px;height:min(620px,85vh);display:flex;flex-direction:column;">
+    <div class="terminal-head">
+      <div class="terminal-title-group">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>
+          <path d="m9 10 2 2 4-4"/>
+        </svg>
+        <span class="terminal-title"><span lang-en>Project's Memory</span><span lang-fa>حافظه پروژه</span></span>
+        <span class="term-badge-count" id="mindHeaderBadge">0</span>
+        <span id="mindProjectLabel" style="font-size:0.75rem;color:var(--text-dim);font-weight:600;margin-left:4px;"></span>
+      </div>
+    </div>
+
+    <div class="mind-body" style="flex:1;overflow-y:auto;padding:1.1rem 1.3rem;display:flex;flex-direction:column;gap:1.3rem;">
+      <!-- Section 1: Pending Suggestions -->
+      <div class="mind-sec" id="mindPendingSection">
+        <div class="mind-sec-head" style="margin-bottom:0.7rem;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:0.85rem;font-weight:700;color:var(--text);"><span lang-en>Pending Suggestions</span><span lang-fa>پیشنهادات در انتظار تأیید</span></span>
+          </div>
+          <div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Rules proposed by the agent. Approve to commit them into project memory.</span><span lang-fa>قوانین پیشنهادی توسط ایجنت؛ با تأیید به حافظه دائم پروژه اضافه می‌شوند.</span></div>
+        </div>
+        <div id="mindPendingList" class="mind-pending-container"></div>
+      </div>
+
+      <!-- Section 2: DECIA.md viewer & Working Notes editor -->
+      <div class="mind-sec" style="flex:1;display:flex;flex-direction:column;min-height:220px;">
+        <div class="mind-sec-head" style="margin-bottom:0.7rem;display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+          <div>
+            <span style="font-size:0.85rem;font-weight:700;color:var(--text);"><span lang-en>Active Project Memory (DECIA.md)</span><span lang-fa>محتوای فعال حافظه پروژه (DECIA.md)</span></span>
+            <div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Injected into every agent decision and expert prompt.</span><span lang-fa>در تمام پیام‌ها و تصمیم‌گیری‌های این پروژه به عنوان قوانین معتبر تزریق می‌شود.</span></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.4rem;flex-shrink:0;">
+            <button type="button" id="mindNotesEditBtn" class="mind-btn-action edit" onclick="enterMindNotesEditMode()">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span><span lang-en>Edit</span><span lang-fa>ویرایش</span></span>
+            </button>
+            <button type="button" id="mindNotesSaveBtn" class="mind-btn-action approve" style="display:none;" onclick="saveMindNotesEdit()">
+              <span><span lang-en>Save</span><span lang-fa>ذخیره</span></span>
+            </button>
+            <button type="button" id="mindNotesCancelBtn" class="mind-btn-action edit" style="display:none;" onclick="cancelMindNotesEdit()">
+              <span><span lang-en>Cancel</span><span lang-fa>انصراف</span></span>
+            </button>
+          </div>
+        </div>
+        <div style="flex:1;position:relative;display:flex;min-height:160px;">
+          <textarea id="mindDeciaViewer" readonly class="mind-decia-viewer" placeholder="(DECIA.md is empty)" onkeydown="onMindViewerKeyDown(event)" oninput="onMindViewerInput()"></textarea>
+        </div>
+      </div>
+
+      <!-- Section 3: Project Memory Settings (Dreaming & Approval Gate) -->
+      <div class="mind-sec" style="margin-top:0.2rem;">
+        <div class="mind-setting-row">
+          <div>
+            <div style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Background Dreaming</span><span lang-fa>رویاپردازی پس‌زمینه (Dreaming)</span></div>
+            <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Runs only when idle (30m cooldown) to prune stale notes and add concise insights.</span><span lang-fa>فقط در زمان بیکاری (با محدودیت ۳۰ دقیقه) یادداشت‌های کهنه را هرس و نکات کوتاه جدید را بررسی می‌کند.</span></div>
+          </div>
+          <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindDreamingToggle" onchange="saveMindModalSettings()"><span class="slider"></span></label>
+        </div>
+        <div class="mind-setting-row" style="margin-top:0.65rem;padding-top:0.65rem;border-top:1px solid rgba(255,255,255,0.06);">
+          <div>
+            <div style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Require approval for suggestions rules</span><span lang-fa>نیاز به تایید برای پیشنهادات قوانین</span></div>
+            <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Shows a notification and waits for approval before committing rules added in sessions or Dreaming.</span><span lang-fa>پیش از ثبت هر قانون جدید (در سشن یا Dreaming) نوتیف نمایش داده و منتظر تایید شما می‌ماند.</span></div>
+          </div>
+          <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindRequireApprovalToggle" checked onchange="saveMindModalSettings()"><span class="slider"></span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Attachment Reference Modal -->
+<div class="att-ref-overlay" id="attRefModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeAttRefModal()">
+  <div class="att-ref-modal" onclick="event.stopPropagation()">
+    <div class="att-ref-head" id="attRefPreview"></div>
+    <div class="att-ref-body">
+      <input type="text" id="attRefInput" class="att-ref-input" maxlength="32" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();saveAttRefModal();}else if(event.key==='Escape'){event.preventDefault();closeAttRefModal();}" />
+    </div>
+    <div class="att-ref-actions">
+      <button type="button" class="att-ref-btn cancel" id="attRefCancelBtn" onclick="closeAttRefModal()">Cancel</button>
+      <button type="button" class="att-ref-btn confirm" id="attRefConfirmBtn" onclick="saveAttRefModal()">Add</button>
+    </div>
+  </div>
+</div>
+
+<!-- Image Lightbox Modal Overlay -->
+<div class="image-lightbox-overlay" id="imageLightboxOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeImageLightbox()">
+  <div class="image-lightbox-container">
+    <div class="image-lightbox-header">
+      <span class="image-lightbox-title" id="imageLightboxTitle">Image</span>
+      <div class="image-lightbox-tools">
+        <button type="button" class="lightbox-tool-btn" onclick="downloadLightboxImage()" title="Download image">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button type="button" class="lightbox-close-btn" onclick="closeImageLightbox()" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="image-lightbox-body">
+      <img id="imageLightboxImg" src="" alt="Enlarged preview" />
+    </div>
+  </div>
+</div>
+
+<script src="/hljs.min.js"></script>
+<script src="/i18n.js"></script>
+<script src="/ui.js"></script>
+
+<!-- ==== Change Projects Directory Modal ==== -->
+<div class="modal-overlay" id="changeProjectsDirModal" onclick="if(shouldCloseBackdrop(event,this))closeChangeProjectsDirModal()" style="display:none;z-index:9999;">
+  <div class="panel" style="max-width:520px;width:92vw;">
+    <div class="panel-title">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <h2><span lang-en>Change Projects Directory</span><span lang-fa>تغییر پوشه مادر پروژه‌ها</span></h2>
+    </div>
+    <div style="padding:1rem 1.25rem;">
+      <p style="font-size:0.8rem;color:var(--text-dim);line-height:1.5;margin-bottom:1rem;">
+        <span lang-en>Select or enter a new folder on your computer to store agent projects. Decia will load and create project workspaces in this location.</span>
+        <span lang-fa>یک پوشه دلخواه در سیستم خود جهت ذخیره پروژه‌های ایجنت انتخاب یا وارد نمایید. دشیا از این پس پروژه‌های شما را در این مسیر نگهداری خواهد کرد.</span>
+      </p>
+      <div style="margin-bottom:0.9rem;">
+        <label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.35rem;color:var(--text-dim);">
+          <span lang-en>Current Location:</span><span lang-fa>مسیر فعلی:</span>
+        </label>
+        <div id="modalCurrentProjectsPath" style="font-size:0.76rem;padding:0.45rem 0.65rem;border-radius:0.5rem;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:var(--accent);word-break:break-all;direction:ltr;"></div>
+      </div>
+      <div style="margin-bottom:1.1rem;">
+        <label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.35rem;">
+          <span lang-en>New Directory Path:</span><span lang-fa>مسیر پوشه جدید:</span>
+        </label>
+        <div style="display:flex;gap:0.5rem;">
+          <input type="text" id="inputNewProjectsPath" placeholder="e.g. D:\Projects\DeciaWorkspaces" style="flex:1;direction:ltr;font-family:monospace;font-size:0.8rem;padding:0.5rem 0.75rem;border-radius:0.55rem;background:var(--input-bg);border:1px solid var(--input-border);color:var(--text);" />
+          <button type="button" onclick="browseNewProjectsPath()" id="btnBrowseProjectsModal" class="dir-btn" style="white-space:nowrap;padding:0.5rem 0.85rem;" title="Browse folder">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span><span lang-en>Browse</span><span lang-fa>انتخاب</span></span>
+          </button>
+        </div>
+        <div id="changeProjectsDirError" style="font-size:0.75rem;color:#f85149;margin-top:0.4rem;display:none;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:0.65rem;margin-top:1.2rem;border-top:1px solid var(--border);padding-top:0.85rem;">
+        <button type="button" onclick="closeChangeProjectsDirModal()" style="padding:0.45rem 0.95rem;border-radius:0.55rem;border:1px solid var(--border);background:transparent;color:var(--text);font-size:0.8rem;cursor:pointer;">
+          <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+        </button>
+        <button type="button" onclick="saveNewProjectsDir()" id="btnSaveNewProjectsDir" style="padding:0.45rem 1.1rem;border-radius:0.55rem;border:none;background:var(--accent);color:#000;font-weight:700;font-size:0.8rem;cursor:pointer;">
+          <span lang-en>Save & Apply</span><span lang-fa>ذخیره و اعمال</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Custom In-App Browser Prompt Modal -->
+<div class="modal-overlay" id="browserPromptModal" onclick="if(shouldCloseBackdrop(event,this))closeBrowserPromptModal()" style="z-index:9999;">
+  <div class="panel" style="max-width:440px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        <h3 style="font-size:0.92rem;margin:0;"><span lang-en>Enter Input</span><span lang-fa>ورود متن در صفحه وب</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;">
+      <div id="browserPromptLabel" style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.75rem;word-break:break-all;"></div>
+      <input type="text" id="browserPromptInput" placeholder="Type text..." style="width:100%;font-size:0.85rem;padding:0.55rem 0.8rem;border-radius:0.55rem;background:var(--input-bg);border:1px solid var(--input-border);color:var(--text);box-sizing:border-box;" onkeydown="if(event.key==='Enter')submitBrowserPromptModal();if(event.key==='Escape')closeBrowserPromptModal();" />
+      <div style="display:flex;justify-content:flex-end;gap:0.6rem;margin-top:1.15rem;border-top:1px solid var(--border);padding-top:0.8rem;">
+        <button type="button" class="btn-prompt-cancel" onclick="closeBrowserPromptModal()">
+          <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+        </button>
+        <button type="button" class="btn-prompt-submit" onclick="submitBrowserPromptModal()">
+          <span lang-en>Submit</span><span lang-fa>ارسال</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==== AccessLevel: top-center consent banner (hidden until an
+     access_ask event arrives over the stream) ==== -->
+<div class="access-banner" id="accessBanner">
+  <div class="access-banner-text" id="accessBannerText"></div>
+  <div style="display:flex;gap:.35rem;flex-shrink:0;">
+    <button class="ab-btn" onclick="answerAccess('once')"><span lang-en>Once</span><span lang-fa>یک‌بار</span></button>
+    <button class="ab-btn primary" onclick="answerAccess('allow')"><span lang-en>Allow</span><span lang-fa>برای این سشن</span></button>
+    <button class="ab-btn" onclick="answerAccess('deny')"><span lang-en>Deny</span><span lang-fa>رد</span></button>
+  </div>
+</div>
+
+<!-- ==== Capability notification banner with 30s countdown ==== -->
+<div class="access-banner capability-banner" id="capabilityBanner">
+  <div style="display:inline-flex;align-items:center;color:var(--accent);margin-inline-end:6px;flex-shrink:0;">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    </svg>
+  </div>
+  <div class="access-banner-text" id="capabilityBannerText"></div>
+  <div id="capabilityCountdown" style="font-weight:700;color:var(--accent);font-size:.74rem;padding:2px 7px;background:rgba(255,255,255,.08);border-radius:4px;font-variant-numeric:tabular-nums;flex-shrink:0;">30s</div>
+  <div style="display:flex;gap:.35rem;flex-shrink:0;">
+    <button class="ab-btn primary" onclick="answerCapability('enable')"><span lang-en>Enable</span><span lang-fa>فعالسازی</span></button>
+    <button class="ab-btn" onclick="answerCapability('dismiss')"><span lang-en>Dismiss</span><span lang-fa>رد کردن</span></button>
+  </div>
+</div>
+<!-- ==== Semantic Model Selection & Download Modal ==== -->
+<div class="modal-overlay" id="semanticDownloadModal" style="z-index:100002;" onclick="if(shouldCloseBackdrop(event, this))cancelSemanticDownloadModal()">
+  <div class="panel" style="max-width:490px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);flex-shrink:0;"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        <h3 style="font-size:0.92rem;margin:0;"><span lang-en>Select Semantic Embedding Model</span><span lang-fa>انتخاب مدل جستجوی معنایی</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;">
+      <p style="font-size:0.78rem;color:var(--text-dim);line-height:1.5;margin:0 0 0.85rem;">
+        <span lang-en>Choose a local model (ordered strongest to lightest). Models are stored in the agent's <code>models</code> folder.</span>
+        <span lang-fa>یک مدل محلی انتخاب کنید (مرتب‌شده از قوی‌ترین به سبک‌ترین). مدل‌ها در پوشه <code>models</code> دایرکتوری ایجنت ذخیره می‌شوند.</span>
+      </p>
+      <div id="semanticModelList" class="semantic-model-list"></div>
+      <div style="display:flex;justify-content:flex-end;gap:0.6rem;border-top:1px solid var(--border);padding-top:0.8rem;margin-top:0.95rem;">
+        <button type="button" class="btn-prompt-cancel" onclick="cancelSemanticDownloadModal()">
+          <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+        </button>
+        <button type="button" class="btn-prompt-submit" id="semanticConfirmDownloadBtn" onclick="confirmSemanticDownloadModal()">
+          <span lang-en>Download &amp; Enable</span><span lang-fa>دانلود و فعالسازی</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==== Purge All Archived Sessions Confirmation Modal ==== -->
+<div class="modal-overlay" id="purgeArchivedModal" style="z-index:100003;" onclick="if(shouldCloseBackdrop(event, this))closePurgeArchivedModal()">
+  <div class="panel" style="max-width:420px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ef4444" stroke-width="2" style="flex-shrink:0;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        <h3 style="font-size:0.92rem;margin:0;color:#fca5a5;"><span lang-en>Permanently Delete Archives</span><span lang-fa>حذف دائم تمامی آرشیوها</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;">
+      <p id="purgeArchivedMsg" style="font-size:0.82rem;color:var(--text);line-height:1.6;margin:0 0 1rem;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:0.6rem;border-top:1px solid var(--border);padding-top:0.8rem;">
+        <button type="button" class="btn-prompt-cancel" onclick="closePurgeArchivedModal()">
+          <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+        </button>
+        <button type="button" class="btn-prompt-submit" id="purgeArchivedConfirmBtn" style="background:rgba(239,68,68,0.85);border-color:#ef4444;color:#fff;" disabled onclick="confirmPurgeArchived()">
+          <span lang-en>Confirm (5s)</span><span lang-fa>تایید (5s)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==== Bottom-Center Floating Toast Stack (Retry Banner above Download Toast) ==== -->
+<div class="bottom-toast-stack" id="bottomToastStack">
+  <div class="conn-retry-toast rate-limit-toast" id="rateLimitToast" style="display:none;">
+    <span class="conn-retry-dot rate-limit-dot"></span>
+    <span class="conn-retry-msg" id="rateLimitMsg">Limit reached</span>
+    <button type="button" class="conn-retry-btn cancel" id="rateLimitIgnoreBtn" onclick="ignoreRateLimitBanner()">Ignore</button>
+    <button type="button" class="conn-retry-btn switch-mdl" id="rateLimitSwitchBtn" onclick="switchModelFromRateLimit()">Switch Model</button>
+    <button type="button" class="conn-retry-btn retry" id="rateLimitRetryBtn" onclick="triggerRateLimitRetry()">Retry</button>
+  </div>
+
+  <div class="conn-retry-toast" id="connRetryToast" style="display:none;">
+    <span class="conn-retry-dot"></span>
+    <span class="conn-retry-msg" id="connRetryMsg">
+      <span lang-en>Connection interrupted</span><span lang-fa>قطع ارتباط با مدل</span>
+    </span>
+    <button type="button" class="conn-retry-btn cancel" onclick="cancelConnRetryBanner()">
+      <span lang-en>Cancel</span><span lang-fa>کنسل</span>
+    </button>
+    <button type="button" class="conn-retry-btn retry" onclick="triggerConnRetry()">
+      <span lang-en>Retry</span><span lang-fa>تلاش مجدد</span>
+    </button>
+  </div>
+
+  <!-- ==== Compact Floating Bottom-Center Model Download Toast ==== -->
+  <div class="semantic-dl-toast" id="semanticDownloadToast" style="display:none;">
+  <div class="semantic-dl-row">
+    <span class="semantic-dl-label" id="semanticDlLabel">
+      <span lang-en>Downloading model</span><span lang-fa>در حال دانلود مدل</span>
+    </span>
+    <span class="semantic-dl-pct" id="semanticDlPct">0%</span>
+    <span class="semantic-dl-bytes" id="semanticDlBytes"></span>
+    <button type="button" class="semantic-dl-btn pause" id="semanticDlPauseBtn" onclick="togglePauseSemanticDownload()">
+      <svg id="semanticDlPauseIcon" viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      <span id="semanticDlPauseText"><span lang-en>Pause</span><span lang-fa>توقف</span></span>
+    </button>
+    <button type="button" class="semantic-dl-btn cancel" onclick="cancelSemanticDownload()">
+      <span lang-en>Cancel</span><span lang-fa>لغو</span>
+    </button>
+  </div>
+  <div class="semantic-dl-bar-wrap">
+    <div class="semantic-dl-bar" id="semanticDlBar" style="width:0%;"></div>
+  </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,1133 @@
+use std::fs;
+use std::path::PathBuf;
+use serde::Deserialize;
+use crate::storage::data_dir;
+use crate::sessions::{sessions_read_index, now_ms};
+
+pub fn projects_dir() -> PathBuf {
+    let s = crate::storage::read_settings();
+    if let Some(custom) = s.custom_projects_dir.filter(|c| !c.trim().is_empty()) {
+        let p = PathBuf::from(custom.trim());
+        if !p.exists() {
+            let _ = fs::create_dir_all(&p);
+        }
+        return p;
+    }
+    let p = data_dir().join("projects");
+    if !p.exists() {
+        let _ = fs::create_dir_all(&p);
+    }
+    p
+}
+
+pub fn sanitize_project_name(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return "global project".to_string();
+    }
+    // Limit to 32 characters, strip illegal filesystem characters
+    let safe: String = trimmed
+        .chars()
+        .filter(|c| !"/\\:*?\"<>|".contains(*c) && !c.is_control())
+        .take(32)
+        .collect();
+    let safe = safe.trim().to_string();
+    if safe.is_empty() || safe == "." || safe == ".." {
+        "global project".to_string()
+    } else {
+        safe
+    }
+}
+
+pub fn ensure_project_dir(name: &str) -> PathBuf {
+    let safe = sanitize_project_name(name);
+    let p_dir = projects_dir();
+    let dir = p_dir.join(&safe);
+    if !dir.exists() {
+        let _ = fs::create_dir_all(&dir);
+    }
+    ensure_project_memory(&dir, &safe);
+    dir
+}
+
+pub fn list_projects() -> Vec<String> {
+    let root = projects_dir();
+    let _ = ensure_project_dir("global project");
+    let mut list = vec!["global project".to_string()];
+    if let Ok(entries) = fs::read_dir(&root) {
+        for e in entries.flatten() {
+            if e.path().is_dir() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name != "global project" && !name.starts_with('.') && !list.contains(&name) {
+                    ensure_project_memory(&e.path(), &name);
+                    list.push(name);
+                }
+            }
+        }
+    }
+    list
+}
+
+pub fn session_project(session_id: &str) -> String {
+    if session_id.is_empty() {
+        let _ = ensure_project_dir("global project");
+        return "global project".to_string();
+    }
+    let list = sessions_read_index();
+    if let Some(m) = list.iter().find(|s| s.id == session_id) {
+        if let Some(p) = &m.project {
+            let safe = sanitize_project_name(p);
+            let _ = ensure_project_dir(&safe);
+            return safe;
+        }
+    }
+    let _ = ensure_project_dir("global project");
+    "global project".to_string()
+}
+
+pub fn session_project_path(session_id: &str) -> PathBuf {
+    let p = session_project(session_id);
+    ensure_project_dir(&p)
+}
+
+#[derive(Deserialize)]
+pub struct ProjectCreateReq {
+    pub name: String,
+}
+
+pub async fn projects_list_handler() -> axum::Json<serde_json::Value> {
+    let list = list_projects();
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "projects": list,
+        "default": "global project"
+    }))
+}
+
+pub async fn projects_create_handler(
+    axum::Json(q): axum::Json<ProjectCreateReq>,
+) -> axum::Json<serde_json::Value> {
+    let safe = sanitize_project_name(&q.name);
+    if safe.is_empty() || safe == "global project" {
+        return axum::Json(serde_json::json!({
+            "ok": true,
+            "project": "global project",
+            "path": ensure_project_dir("global project").to_string_lossy()
+        }));
+    }
+    let dir = ensure_project_dir(&safe);
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": safe,
+        "path": dir.to_string_lossy()
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct ResolveFolderReq {
+    pub name: String,
+    pub session_id: Option<String>,
+}
+
+pub fn resolve_folder_on_system(name: &str, session_id: &str) -> String {
+    let raw = name.trim().trim_matches('"').trim_matches('\'').trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+
+    // Direct check if it's already an absolute path (Windows drive like E:\ or POSIX /...)
+    let p_target = crate::tools::resolve_target_path(raw);
+    let is_absolute_win = raw.len() >= 2
+        && raw.chars().next().unwrap_or(' ').is_ascii_alphabetic()
+        && raw.chars().nth(1) == Some(':');
+    let is_absolute_posix = raw.starts_with('/') || raw.starts_with('\\');
+    if is_absolute_win || is_absolute_posix {
+        return p_target.to_string_lossy().into_owned();
+    }
+    if p_target.is_dir() {
+        return p_target.to_string_lossy().into_owned();
+    }
+
+    // 1. Check in session's active project directory
+    let sess_proj = session_project_path(session_id);
+    let p_proj = sess_proj.join(raw);
+    if p_proj.is_dir() {
+        return p_proj.to_string_lossy().into_owned();
+    }
+
+    // 2. Check in current working directory
+    if let Ok(cwd) = std::env::current_dir() {
+        let p_cwd = cwd.join(raw);
+        if p_cwd.is_dir() {
+            return p_cwd.to_string_lossy().into_owned();
+        }
+    }
+
+    // 3. User standard directories (Desktop, Downloads, Documents, Home)
+    let roots = [
+        crate::tools::folder_dir("Desktop"),
+        crate::tools::folder_dir("Downloads"),
+        crate::tools::folder_dir("Documents"),
+        crate::tools::folder_dir(""),
+        projects_dir().to_string_lossy().into_owned(),
+    ];
+
+    for root_str in &roots {
+        if root_str.is_empty() {
+            continue;
+        }
+        let root = std::path::Path::new(root_str);
+        let candidate = root.join(raw);
+        if candidate.is_dir() {
+            return candidate.to_string_lossy().into_owned();
+        }
+        // Shallow scan 1 level deep inside Desktop / Downloads / Projects
+        if let Ok(entries) = std::fs::read_dir(root) {
+            for e in entries.flatten() {
+                if let Ok(ft) = e.file_type() {
+                    if ft.is_dir() {
+                        let sub = e.path().join(raw);
+                        if sub.is_dir() {
+                            return sub.to_string_lossy().into_owned();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. If running on Windows or inside WSL, dynamically query open Explorer windows
+    // to match the exact folder the user just dragged or navigated to
+    let ps_exe = if cfg!(target_os = "windows") {
+        Some("powershell")
+    } else if crate::platform::is_inside_wsl() {
+        Some("powershell.exe")
+    } else {
+        None
+    };
+
+    if let Some(cmd) = ps_exe {
+        let ps_script = format!(
+            "$r = '{raw}'; $s = New-Object -ComObject Shell.Application; \
+             foreach ($w in $s.Windows()) {{ \
+                 try {{ \
+                     $f = $w.Document.FocusedItem().Path; \
+                     if ($f -and (Split-Path -Leaf $f) -ieq $r) {{ Write-Output $f; exit 0 }}; \
+                     foreach ($sel in $w.Document.SelectedItems()) {{ \
+                         if ((Split-Path -Leaf $sel.Path) -ieq $r) {{ Write-Output $sel.Path; exit 0 }} \
+                     }}; \
+                     $p = Join-Path $w.Document.Folder.Self.Path $r; \
+                     if (Test-Path -PathType Container $p) {{ Write-Output $p; exit 0 }}; \
+                 }} catch {{}} \
+             }}",
+            raw = raw.replace('\'', "''")
+        );
+        let mut command = crate::platform::create_hidden_command(cmd);
+        command.args(["-NoProfile", "-Command", &ps_script]);
+        if let Ok(out) = command.output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() {
+                    let p = crate::tools::resolve_target_path(&s);
+                    if p.is_dir() {
+                        return p.to_string_lossy().into_owned();
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback: If not found, return the path under active project
+    p_proj.to_string_lossy().into_owned()
+}
+
+pub async fn resolve_folder_path_handler(
+    axum::Json(q): axum::Json<ResolveFolderReq>,
+) -> axum::Json<serde_json::Value> {
+    let mut resolved = resolve_folder_on_system(&q.name, q.session_id.as_deref().unwrap_or(""));
+    if crate::platform::is_inside_wsl() {
+        resolved = crate::platform::rewrite_windows_path_to_wsl(&resolved);
+    }
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "name": q.name,
+        "path": resolved
+    }))
+}
+
+pub fn is_rules_file(path: &std::path::Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()).map_or(false, |s| {
+        s.eq_ignore_ascii_case("DECIA.md")
+    })
+}
+
+pub fn project_memory_file(project_dir: &std::path::Path) -> PathBuf {
+    project_dir.join("DECIA.md")
+}
+
+pub fn ensure_project_memory(project_dir: &std::path::Path, project_name: &str) {
+    if !project_dir.exists() || !project_dir.is_dir() {
+        return;
+    }
+    let mem_file = project_dir.join("DECIA.md");
+    if !mem_file.exists() {
+        let initial_template = format!(
+            "# Project Memory: {}\n\n\
+             ## Tech Stack & Conventions\n\
+             - Languages & tools: Auto-detected from workspace files\n\
+             - Architecture notes: Maintain clean, modular code\n\n\
+             ## Working Notes & Preferences\n\
+             - Keep responses focused, practical, and clean\n",
+            project_name
+        );
+        let _ = fs::write(&mem_file, initial_template);
+    }
+}
+
+pub fn read_project_memory(project_dir: &std::path::Path) -> Option<String> {
+    if !project_dir.exists() || !project_dir.is_dir() {
+        return None;
+    }
+    let mem_file = project_dir.join("DECIA.md");
+    let content = fs::read_to_string(&mem_file).ok()?;
+
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let mut clean_lines: Vec<&str> = Vec::new();
+    let mut line_count = 0;
+    let mut char_count = 0;
+    let max_chars = 2500;
+    let max_lines = 60;
+
+    for line in trimmed.lines() {
+        if line_count >= max_lines || char_count + line.len() > max_chars {
+            clean_lines.push("[... project memory truncated: 2,500 characters / 60 lines max ...]");
+            break;
+        }
+        clean_lines.push(line);
+        char_count += line.len() + 1;
+        line_count += 1;
+    }
+
+    if clean_lines.is_empty() {
+        None
+    } else {
+        Some(clean_lines.join("\n"))
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct PendingRule {
+    pub id: String,
+    pub rule: String,
+    pub created_ms: u64,
+}
+
+pub fn read_pending_rules(project_dir: &std::path::Path) -> Vec<PendingRule> {
+    let p = project_dir.join(".mind_pending.json");
+    if let Ok(s) = fs::read_to_string(&p) {
+        serde_json::from_str(&s).unwrap_or_default()
+    } else {
+        Vec::new()
+    }
+}
+
+pub fn write_pending_rules(project_dir: &std::path::Path, rules: &[PendingRule]) {
+    let p = project_dir.join(".mind_pending.json");
+    if rules.is_empty() {
+        let _ = fs::remove_file(&p);
+    } else if let Ok(s) = serde_json::to_string_pretty(rules) {
+        let _ = fs::write(&p, s);
+    }
+}
+
+pub fn add_pending_rule(project_dir: &std::path::Path, rule_text: &str) -> PendingRule {
+    let mut list = read_pending_rules(project_dir);
+    let trimmed = rule_text.trim();
+    if let Some(existing) = list.iter().find(|r| r.rule.eq_ignore_ascii_case(trimmed)) {
+        return existing.clone();
+    }
+    let id = format!("rule-{}", now_ms());
+    let item = PendingRule {
+        id,
+        rule: trimmed.to_string(),
+        created_ms: now_ms(),
+    };
+    list.push(item.clone());
+    write_pending_rules(project_dir, &list);
+    item
+}
+
+/// Respects `mind_require_approval` (default true): either queues for user approval or commits directly.
+pub fn propose_or_commit_rule(project_dir: &std::path::Path, rule_text: &str) -> (bool, Option<PendingRule>) {
+    let s = crate::storage::read_settings();
+    let require_approval = s.mind_require_approval.unwrap_or(true);
+    if require_approval {
+        let item = add_pending_rule(project_dir, rule_text);
+        (false, Some(item))
+    } else {
+        append_rule_to_decia_md(project_dir, rule_text);
+        (true, None)
+    }
+}
+
+/// Extracts bullet lines from the `## Working Notes & Preferences` section of DECIA.md.
+pub fn extract_working_notes(content: &str) -> Vec<String> {
+    let mut in_section = false;
+    let mut notes = Vec::new();
+    for line in content.lines() {
+        let t = line.trim();
+        if t.eq_ignore_ascii_case("## Working Notes & Preferences") {
+            in_section = true;
+            continue;
+        }
+        if in_section && t.starts_with("## ") {
+            break;
+        }
+        if in_section {
+            if let Some(rest) = t.strip_prefix("- ") {
+                let clean = rest.trim();
+                if !clean.is_empty() {
+                    notes.push(clean.to_string());
+                }
+            }
+        }
+    }
+    notes
+}
+
+/// Updates ONLY `## Working Notes & Preferences` in DECIA.md, leaving all other sections intact.
+pub fn update_working_notes_in_decia_md(project_dir: &std::path::Path, notes: &[String]) -> String {
+    let mem_file = project_dir.join("DECIA.md");
+    let content = fs::read_to_string(&mem_file).unwrap_or_default();
+    let cleaned_bullets: Vec<String> = notes
+        .iter()
+        .map(|s| s.trim().trim_start_matches("- ").trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("- {}", s))
+        .collect();
+    let body = cleaned_bullets.join("\n");
+
+    let new_content = if content.contains("## Working Notes & Preferences") {
+        let parts: Vec<&str> = content.splitn(2, "## Working Notes & Preferences").collect();
+        let after = parts[1];
+        if let Some(next_h_idx) = after.find("\n## ") {
+            let remainder = &after[next_h_idx..];
+            if body.is_empty() {
+                format!("{}## Working Notes & Preferences\n{}", parts[0], remainder)
+            } else {
+                format!("{}## Working Notes & Preferences\n{}\n{}", parts[0], body, remainder)
+            }
+        } else if body.is_empty() {
+            format!("{}## Working Notes & Preferences\n", parts[0])
+        } else {
+            format!("{}## Working Notes & Preferences\n{}\n", parts[0], body)
+        }
+    } else if content.trim().is_empty() {
+        format!("# Project Memory\n\n## Working Notes & Preferences\n{}\n", body)
+    } else {
+        format!("{}\n\n## Working Notes & Preferences\n{}\n", content.trim_end(), body)
+    };
+
+    let _ = fs::write(&mem_file, &new_content);
+    new_content
+}
+
+pub fn append_rule_to_decia_md(project_dir: &std::path::Path, rule_text: &str) -> bool {
+    let mem_file = project_dir.join("DECIA.md");
+    let content = if mem_file.exists() {
+        fs::read_to_string(&mem_file).unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let trimmed = content.trim();
+    let rule_line = format!("- {}", rule_text.trim());
+
+    let new_content = if trimmed.contains("## Working Notes & Preferences") {
+        let parts: Vec<&str> = content.split("## Working Notes & Preferences").collect();
+        let after = parts[1];
+        if let Some(next_h_idx) = after.find("\n## ") {
+            let section_body = after[..next_h_idx].trim_end();
+            let remainder = &after[next_h_idx..];
+            let prefix_nl = if section_body.is_empty() { String::new() } else { format!("\n{}", section_body.trim_start_matches('\n')) };
+            format!(
+                "{}## Working Notes & Preferences{}\n{}\n{}",
+                parts[0],
+                prefix_nl,
+                rule_line,
+                remainder
+            )
+        } else {
+            // Last section in file: append strictly to the very end to preserve prefix byte cache!
+            format!("{}\n{}\n", content.trim_end(), rule_line)
+        }
+    } else if trimmed.contains("## Guidelines & Rules") {
+        let parts: Vec<&str> = content.split("## Guidelines & Rules").collect();
+        let after = parts[1];
+        if let Some(next_h_idx) = after.find("\n## ") {
+            let section_body = after[..next_h_idx].trim_end();
+            let remainder = &after[next_h_idx..];
+            let prefix_nl = if section_body.is_empty() { String::new() } else { format!("\n{}", section_body.trim_start_matches('\n')) };
+            format!(
+                "{}## Guidelines & Rules{}\n{}\n{}",
+                parts[0],
+                prefix_nl,
+                rule_line,
+                remainder
+            )
+        } else {
+            format!("{}\n{}\n", content.trim_end(), rule_line)
+        }
+    } else if !trimmed.is_empty() {
+        format!("{}\n\n## Guidelines & Rules\n{}\n", trimmed, rule_line)
+    } else {
+        format!(
+            "# Project Memory\n\n## Guidelines & Rules\n{}\n\n## Working Notes & Preferences\n- Keep responses focused, practical, and clean\n",
+            rule_line
+        )
+    };
+
+    fs::write(&mem_file, new_content).is_ok()
+}
+
+/// Builds a deterministic, invariant prefix anchor containing project context,
+/// DECIA.md guidelines, and project workspace file tree.
+/// Sharing this exact string across Planner, Expert Editor, and Synthesis calls
+/// guarantees maximum Prompt Cache Hit Rates across all LLM providers.
+pub fn build_project_context_prefix(active_project: Option<(&str, &str)>) -> String {
+    let mut out = String::new();
+    if let Some((pname, ppath)) = active_project {
+        if !ppath.is_empty() {
+            out.push_str(&format!("[Active Project: '{}' at '{}']\n", pname, ppath));
+            if let Some(mem) = read_project_memory(std::path::Path::new(ppath)) {
+                out.push_str(&format!("\n[Project Memory (DECIA.md) — Follow these project guidelines strictly]:\n{}\n", mem));
+            }
+            let tree = scan_workspace_tree(std::path::Path::new(ppath), 40);
+            if !tree.is_empty() && tree != "(empty project directory)" {
+                out.push_str(&format!("\n[Project Workspace Files:\n{}\n]", tree));
+            }
+        }
+    }
+    out
+}
+
+#[derive(serde::Deserialize)]
+pub struct MindGetQuery {
+    pub project: Option<String>,
+    pub session_id: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct MindActionReq {
+    pub project: Option<String>,
+    pub session_id: Option<String>,
+    pub id: String,
+    pub rule: Option<String>,
+}
+
+fn resolve_mind_project(project: Option<&str>, session_id: Option<&str>) -> (String, PathBuf) {
+    let p_name = if let Some(p) = project.filter(|s| !s.trim().is_empty()) {
+        p.to_string()
+    } else if let Some(sid) = session_id.filter(|s| !s.trim().is_empty()) {
+        session_project(sid)
+    } else {
+        "global project".to_string()
+    };
+    let proj_dir = ensure_project_dir(&p_name);
+    (p_name, proj_dir)
+}
+
+pub async fn project_mind_get_handler(
+    axum::extract::Query(q): axum::extract::Query<MindGetQuery>,
+) -> axum::Json<serde_json::Value> {
+    let (p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    ensure_project_memory(&proj_dir, &p_name);
+    let decia_content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    let pending = read_pending_rules(&proj_dir);
+    let s = crate::storage::read_settings();
+    let dream_state = read_dream_state(&proj_dir);
+
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": p_name,
+        "path": proj_dir.display().to_string(),
+        "content": decia_content,
+        "pending": pending,
+        "dreaming_enabled": s.mind_dreaming_enabled.unwrap_or(false),
+        "require_approval": s.mind_require_approval.unwrap_or(true),
+        "last_dream_ms": dream_state.last_dream_ms
+    }))
+}
+
+pub async fn project_mind_approve_handler(
+    axum::Json(q): axum::Json<MindActionReq>,
+) -> axum::Json<serde_json::Value> {
+    let (p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    let mut pending = read_pending_rules(&proj_dir);
+    let mut rule_to_add = q.rule.clone();
+    if let Some(pos) = pending.iter().position(|r| r.id == q.id) {
+        let removed = pending.remove(pos);
+        if rule_to_add.is_none() {
+            rule_to_add = Some(removed.rule);
+        }
+        write_pending_rules(&proj_dir, &pending);
+    }
+
+    if let Some(r) = rule_to_add {
+        append_rule_to_decia_md(&proj_dir, &r);
+    }
+
+    let decia_content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": p_name,
+        "content": decia_content,
+        "pending": pending
+    }))
+}
+
+pub async fn project_mind_reject_handler(
+    axum::Json(q): axum::Json<MindActionReq>,
+) -> axum::Json<serde_json::Value> {
+    let (p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    let mut pending = read_pending_rules(&proj_dir);
+    pending.retain(|r| r.id != q.id);
+    write_pending_rules(&proj_dir, &pending);
+
+    let decia_content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": p_name,
+        "content": decia_content,
+        "pending": pending
+    }))
+}
+
+pub async fn project_mind_edit_handler(
+    axum::Json(q): axum::Json<MindActionReq>,
+) -> axum::Json<serde_json::Value> {
+    let (p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    let mut pending = read_pending_rules(&proj_dir);
+    if let Some(new_text) = q.rule {
+        if let Some(item) = pending.iter_mut().find(|r| r.id == q.id) {
+            item.rule = new_text.trim().to_string();
+            write_pending_rules(&proj_dir, &pending);
+        }
+    }
+
+    let decia_content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": p_name,
+        "content": decia_content,
+        "pending": pending
+    }))
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{} B", bytes)
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+// ── Project Memory Working Notes Editor & Idle Dreaming Engine ───────────────
+
+#[derive(serde::Deserialize)]
+pub struct MindNotesReq {
+    pub project: Option<String>,
+    pub session_id: Option<String>,
+    pub notes: Vec<String>,
+}
+
+pub async fn project_mind_update_notes_handler(
+    axum::Json(q): axum::Json<MindNotesReq>,
+) -> axum::Json<serde_json::Value> {
+    let (p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    ensure_project_memory(&proj_dir, &p_name);
+    let updated = update_working_notes_in_decia_md(&proj_dir, &q.notes);
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "project": p_name,
+        "content": updated
+    }))
+}
+
+#[derive(serde::Deserialize)]
+pub struct MindSettingsReq {
+    pub dreaming_enabled: Option<bool>,
+    pub require_approval: Option<bool>,
+}
+
+pub async fn project_mind_settings_handler(
+    axum::Json(q): axum::Json<MindSettingsReq>,
+) -> axum::Json<serde_json::Value> {
+    let mut s = crate::storage::read_settings();
+    if let Some(d) = q.dreaming_enabled {
+        s.mind_dreaming_enabled = Some(d);
+    }
+    if let Some(a) = q.require_approval {
+        s.mind_require_approval = Some(a);
+    }
+    let _ = crate::storage::write_settings(&s);
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "dreaming_enabled": s.mind_dreaming_enabled.unwrap_or(false),
+        "require_approval": s.mind_require_approval.unwrap_or(true)
+    }))
+}
+
+static LAST_USER_ACTIVITY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ACTIVE_AGENT_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static DREAM_ENGINE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const DREAM_IDLE_MS: u64 = 90_000;          // Only dream after >= 90s of user idle
+const DREAM_COOLDOWN_MS: u64 = 30 * 60_000; // Minimum 30m between dreams per project
+const MAX_WORKING_NOTES: usize = 15;        // Prevent memory bloat
+
+pub fn touch_user_activity() {
+    LAST_USER_ACTIVITY_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_system_idle(min_idle_ms: u64) -> bool {
+    if ACTIVE_AGENT_RUNS.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        return false;
+    }
+    let last_act = LAST_USER_ACTIVITY_MS.load(std::sync::atomic::Ordering::Relaxed);
+    now_ms().saturating_sub(last_act) >= min_idle_ms
+}
+
+pub fn begin_agent_run() {
+    touch_user_activity();
+    ACTIVE_AGENT_RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn end_agent_run() {
+    touch_user_activity();
+    let _ = ACTIVE_AGENT_RUNS.try_update(
+        std::sync::atomic::Ordering::SeqCst,
+        std::sync::atomic::Ordering::SeqCst,
+        |v| Some(v.saturating_sub(1)),
+    );
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
+struct DreamState {
+    last_dream_ms: u64,
+    last_seen_session_ms: u64,
+}
+
+fn read_dream_state(proj_dir: &std::path::Path) -> DreamState {
+    let p = proj_dir.join(".mind_dream_state.json");
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_dream_state(proj_dir: &std::path::Path, st: &DreamState) {
+    let p = proj_dir.join(".mind_dream_state.json");
+    if let Ok(s) = serde_json::to_string(st) {
+        let _ = fs::write(p, s);
+    }
+}
+
+pub fn start_dreaming_engine() {
+    if DREAM_ENGINE_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    touch_user_activity();
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let s = crate::storage::read_settings();
+            if !s.mind_dreaming_enabled.unwrap_or(false) {
+                continue;
+            }
+            if !is_system_idle(DREAM_IDLE_MS) {
+                continue;
+            }
+            let _ = run_dream_cycle_once().await;
+        }
+    });
+}
+
+async fn run_dream_cycle_once() -> Result<(), String> {
+    let s = crate::storage::read_settings();
+    let Some((_pid, url, auth, model)) = crate::providers::find_active_llm(&s) else {
+        return Ok(());
+    };
+    let sessions = crate::sessions::sessions_read_index();
+    let now = now_ms();
+
+    // Find the first project that has new session activity & passed cooldown
+    let mut target: Option<(String, PathBuf, u64, Vec<crate::sessions::SessionMeta>)> = None;
+    let mut by_proj: std::collections::HashMap<String, Vec<crate::sessions::SessionMeta>> = std::collections::HashMap::new();
+    for m in sessions.into_iter().filter(|m| !m.archived) {
+        let pname = m
+            .project
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("global project")
+            .to_string();
+        by_proj.entry(pname).or_default().push(m);
+    }
+
+    for (pname, mut plist) in by_proj {
+        plist.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+        let newest_ms = plist.first().map(|m| m.updated_ms).unwrap_or(0);
+        if newest_ms == 0 {
+            continue;
+        }
+        let proj_dir = ensure_project_dir(&pname);
+        ensure_project_memory(&proj_dir, &pname);
+        let st = read_dream_state(&proj_dir);
+        if now.saturating_sub(st.last_dream_ms) < DREAM_COOLDOWN_MS {
+            continue;
+        }
+        if newest_ms <= st.last_seen_session_ms {
+            continue;
+        }
+        target = Some((pname, proj_dir, newest_ms, plist));
+        break;
+    }
+
+    let Some((_pname, proj_dir, newest_ms, plist)) = target else {
+        return Ok(());
+    };
+
+    // Build ultra-compact transcript digest (<= 2,200 chars) to minimize token usage
+    let mut digest = String::new();
+    for m in plist.iter().take(3) {
+        let lines = crate::db::read_session_lines(&m.id);
+        let mut snippet = String::new();
+        for raw in lines.iter().rev().take(12).rev() {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
+                if let Some(txt) = v.get("text").and_then(|t| t.as_str()) {
+                    let role = v.get("ev").and_then(|e| e.as_str()).unwrap_or("msg");
+                    if role == "user_msg" || role == "agent_message" {
+                        let short: String = txt.trim().chars().take(180).collect();
+                        snippet.push_str(&format!("[{}] {}\n", role, short));
+                    }
+                } else if let Some(rep) = v.get("reply").and_then(|r| r.as_str()) {
+                    let short: String = rep.trim().chars().take(180).collect();
+                    snippet.push_str(&format!("[reply] {}\n", short));
+                }
+            }
+            if snippet.len() >= 700 {
+                break;
+            }
+        }
+        if !snippet.is_empty() {
+            digest.push_str(&format!("--- Session: {} ---\n{}\n", m.name, snippet));
+        }
+        if digest.len() >= 2200 {
+            break;
+        }
+    }
+
+    if digest.trim().is_empty() {
+        write_dream_state(&proj_dir, &DreamState { last_dream_ms: now, last_seen_session_ms: newest_ms });
+        return Ok(());
+    }
+
+    let content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    let current_notes = extract_working_notes(&content);
+    let notes_block = if current_notes.is_empty() {
+        "(none)".to_string()
+    } else {
+        current_notes.iter().map(|n| format!("- {}", n)).collect::<Vec<_>>().join("\n")
+    };
+
+    let prompt = format!(
+        "You are maintaining a project's concise Working Notes & Preferences (max {} items total).\n\
+         Review the current notes and recent session snippets.\n\
+         1. Prune any stale, duplicate, or low-value notes (`prune`: exact strings from current notes).\n\
+         2. Add at most 1-2 ultra-short, durable preferences/conventions (<= 12 words each) ONLY if clearly useful (`add`).\n\
+         Respond ONLY with valid JSON: {{\"prune\":[...],\"add\":[...]}}\n\n\
+         Current Working Notes:\n{}\n\nRecent Sessions:\n{}",
+        MAX_WORKING_NOTES, notes_block, digest
+    );
+
+    // Abort if user became active while preparing
+    if ACTIVE_AGENT_RUNS.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        return Ok(());
+    }
+
+    let client = crate::storage::create_http_client_builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 300,
+        "temperature": 0.1
+    });
+    let (ok, _st, resp_text) = if let Ok(r) = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("Authorization", auth)
+        .json(&body)
+        .send()
+        .await
+    {
+        let code = r.status().as_u16();
+        let succ = r.status().is_success();
+        let txt = r.text().await.unwrap_or_default();
+        (succ, code, txt)
+    } else {
+        (false, 0, String::new())
+    };
+
+    // Always record dream timestamp/session watermark so we respect cooldown even on transient errors
+    write_dream_state(&proj_dir, &DreamState { last_dream_ms: now, last_seen_session_ms: newest_ms });
+
+    if !ok || resp_text.is_empty() {
+        return Ok(());
+    }
+    let val: serde_json::Value = serde_json::from_str(&resp_text).unwrap_or(serde_json::Value::Null);
+    let reply_str = val
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .unwrap_or("");
+    let json_slice = if let (Some(a), Some(b)) = (reply_str.find('{'), reply_str.rfind('}')) {
+        &reply_str[a..=b]
+    } else {
+        return Ok(());
+    };
+    #[derive(serde::Deserialize)]
+    struct DreamPlan {
+        #[serde(default)]
+        prune: Vec<String>,
+        #[serde(default)]
+        add: Vec<String>,
+    }
+    let Ok(plan) = serde_json::from_str::<DreamPlan>(json_slice) else {
+        return Ok(());
+    };
+
+    // 1. Prune stale/duplicate notes
+    let mut updated_notes = current_notes.clone();
+    if !plan.prune.is_empty() {
+        updated_notes.retain(|n| {
+            !plan.prune.iter().any(|p| p.trim().trim_start_matches("- ").eq_ignore_ascii_case(n.trim()))
+        });
+        if updated_notes.len() != current_notes.len() {
+            update_working_notes_in_decia_md(&proj_dir, &updated_notes);
+        }
+    }
+
+    // 2. Propose or commit new short rules (respecting MAX_WORKING_NOTES & mind_require_approval)
+    let room = MAX_WORKING_NOTES.saturating_sub(updated_notes.len());
+    for raw_rule in plan.add.into_iter().take(room.min(2)) {
+        let clean = raw_rule.trim().trim_start_matches("- ").trim().to_string();
+        if clean.len() < 5 || clean.len() > 140 {
+            continue;
+        }
+        if updated_notes.iter().any(|n| n.eq_ignore_ascii_case(&clean)) {
+            continue;
+        }
+        propose_or_commit_rule(&proj_dir, &clean);
+    }
+
+    Ok(())
+}
+
+pub fn scan_workspace_tree(dir: &std::path::Path, max_items: usize) -> String {
+    if !dir.is_dir() {
+        return String::new();
+    }
+    let mut out = Vec::new();
+    let mut count = 0;
+    scan_dir_recursive(dir, dir, 0, 3, &mut count, max_items, &mut out);
+    if out.is_empty() {
+        return "(empty project directory)".to_string();
+    }
+    if count > max_items {
+        out.push(format!("  [... and {} more files/dirs omitted]", count - max_items));
+    }
+    out.join("\n")
+}
+
+fn scan_dir_recursive(
+    root: &std::path::Path,
+    current: &std::path::Path,
+    depth: usize,
+    max_depth: usize,
+    count: &mut usize,
+    max_items: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > max_depth {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(current) else { return; };
+    let mut sorted_entries: Vec<_> = entries.flatten().collect();
+    sorted_entries.sort_by_key(|e| (e.path().is_file(), e.file_name()));
+
+    for entry in sorted_entries {
+        let path = entry.path();
+        let fname = entry.file_name().to_string_lossy().to_string();
+
+        if fname.starts_with('.') {
+            continue;
+        }
+        if fname == "node_modules"
+            || fname == "target"
+            || fname == "__pycache__"
+            || fname == "dist"
+            || fname == "build"
+            || fname == "venv"
+            || fname == ".git"
+            || fname == "snapshots"
+        {
+            continue;
+        }
+
+        let is_dir = path.is_dir();
+        let indent = "  ".repeat(depth + 1);
+
+        if is_dir {
+            *count += 1;
+            if *count <= max_items {
+                out.push(format!("{}{}/", indent, fname));
+            }
+            scan_dir_recursive(root, &path, depth + 1, max_depth, count, max_items, out);
+        } else {
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            let is_binary = matches!(ext.as_str(), "exe" | "dll" | "so" | "dylib" | "bin" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4" | "mp3" | "zip" | "tar" | "gz" | "pdf");
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+
+            *count += 1;
+            if *count <= max_items {
+                if is_binary {
+                    out.push(format!("{}{}", indent, fname));
+                } else {
+                    out.push(format!("{}{} ({})", indent, fname, format_file_size(size)));
+                }
+            }
+        }
+    }
+}
+
+/// Checks if an explicit filename with an extension is mentioned in the user message or target path.
+pub fn infer_explicit_filename_in_dir(raw_path: &str, message: &str) -> Option<String> {
+    let trimmed = raw_path.trim();
+    let base_dir = if trimmed.is_empty() || trimmed == "." {
+        ".".to_string()
+    } else {
+        trimmed.trim_end_matches(['/', '\\']).to_string()
+    };
+
+    // 1. Check if an explicit filename with an extension is mentioned in the message
+    let tokens: Vec<&str> = message.split_whitespace().collect();
+    for token in &tokens {
+        let clean = token.trim_matches(|c: char| {
+            c == '\'' || c == '"' || c == '`' || c == '(' || c == ')' || c == '[' || c == ']' ||
+            c == '{' || c == '}' || c == '«' || c == '»' || c == ',' || c == ':' || c == ';' ||
+            c == '،' || c == '؛' || c == '؟' || c == '?' || c == '!'
+        });
+        if clean.contains('.') && !clean.ends_with('/') && !clean.ends_with('\\') && !clean.starts_with('.') {
+            if let Some(ext) = clean.rsplit('.').next() {
+                let e = ext.to_lowercase();
+                if !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()) && !e.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(if base_dir == "." {
+                        clean.to_string()
+                    } else {
+                        format!("{}/{}", base_dir, clean)
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Check for quoted tokens in message (e.g. "my_file.py" or 'script.py')
+    for q in crate::decision::quoted_args(message) {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() && !q_clean.contains(' ') && q_clean.len() <= 40 {
+            if q_clean.contains('.') {
+                return Some(if base_dir == "." {
+                    q_clean.to_string()
+                } else {
+                    format!("{}/{}", base_dir, q_clean)
+                });
+            }
+        }
+    }
+
+    // 3. Check for names following keywords like "به اسم", "به نام", "named", "called"
+    let ml = message.to_lowercase();
+    for prefix in ["به اسم ", "به نام ", "با اسم ", "با نام ", "با عنوان ", "named ", "called ", "name: "] {
+        if let Some(idx) = ml.find(prefix) {
+            let after = &message[idx + prefix.len()..];
+            if let Some(first_word) = after.split_whitespace().next() {
+                let clean = first_word.trim_matches(|c: char| {
+                    c == '\'' || c == '"' || c == '`' || c == '(' || c == ')' || c == '«' || c == '»' ||
+                    c == ',' || c == ':' || c == ';' || c == '،' || c == '؛' || c == '؟' || c == '?'
+                });
+                if !clean.is_empty() && clean.len() <= 40 && !clean.contains('/') && !clean.contains('\\') && clean.contains('.') {
+                    return Some(if base_dir == "." {
+                        clean.to_string()
+                    } else {
+                        format!("{}/{}", base_dir, clean)
+                    });
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Fallback path resolution when LLM is offline or no name is determined
+pub fn infer_target_file_in_dir(raw_path: &str, message: &str) -> String {
+    if let Some(explicit) = infer_explicit_filename_in_dir(raw_path, message) {
+        return explicit;
+    }
+
+    let trimmed = raw_path.trim();
+    let base_dir = if trimmed.is_empty() || trimmed == "." {
+        ".".to_string()
+    } else {
+        trimmed.trim_end_matches(['/', '\\']).to_string()
+    };
+
+    // If raw_path already has a recognized file extension, it is already a complete file path!
+    let p_path = std::path::Path::new(&base_dir);
+    if let Some(ext_os) = p_path.extension() {
+        let e = ext_os.to_string_lossy().to_lowercase();
+        if !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()) && !e.chars().all(|c| c.is_ascii_digit()) {
+            return base_dir;
+        }
+    }
+
+    let candidate = format!("{}/main.txt", base_dir);
+    if !std::path::Path::new(&candidate).exists() {
+        return candidate;
+    }
+
+    for i in 2..30 {
+        let indexed = format!("{}/main_{}.txt", base_dir, i);
+        if !std::path::Path::new(&indexed).exists() {
+            return indexed;
+        }
+    }
+
+    candidate
+}

@@ -1,0 +1,17 @@
+DECIA AGENT - SECURITY & PERMISSIONS ADVISORY
+
+Please review this security advisory regarding local execution and agent capabilities:
+
+1. LOCAL MACHINE EXECUTION:
+Decia is an autonomous, interactive coding assistant that runs locally on your workstation. It has the ability to read workspace files, inspect project structures, and execute terminal commands to build, test, and debug code.
+
+2. ACCESS GATE SAFEGUARDS:
+Decia includes built-in Access Gate protection. Before performing sensitive system operations (such as high-impact shell executions or filesystem modifications outside workspace bounds), Decia requests explicit user confirmation.
+
+3. UNTRUSTED PROVIDERS CAUTION:
+When providing custom endpoints or API keys for third-party inference models, exercise vigilance and ensure endpoints originate from reputable and secure providers.
+
+4. FULL USER CONTROL:
+You maintain continuous oversight and can pause, cancel, or terminate any running task, session, or process at any time from the interface.
+
+Click 'Continue' to accept this advisory and proceed with installation.

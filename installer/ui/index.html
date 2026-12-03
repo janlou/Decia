@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Decia Setup</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    :root {
+      --bg: #090a10;
+      --card-bg: #121420;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --accent: #8b5cf6;
+      --accent-grad: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
+      --accent-glow: rgba(139, 92, 246, 0.35);
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --success: #10b981;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      border: 1px solid rgba(139, 92, 246, 0.25);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Titlebar */
+    .titlebar {
+      height: 42px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 1rem;
+      background: rgba(18, 20, 32, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--card-border);
+      cursor: grab;
+    }
+    .titlebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-weight: 700;
+      font-size: 0.88rem;
+      letter-spacing: -0.01em;
+    }
+    .titlebar-icon {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: var(--accent-grad);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+    .titlebar-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .lang-pill {
+      display: flex;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--card-border);
+      border-radius: 9999px;
+      padding: 2px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .lang-opt {
+      padding: 3px 8px;
+      border-radius: 9999px;
+      transition: all 0.2s;
+    }
+    .lang-opt.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .win-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+    }
+    .win-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+    .win-btn.close:hover {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    /* Content Area */
+    .content {
+      flex: 1;
+      padding: 1.5rem 2rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Header */
+    .hero {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .hero-logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+      border: 1px solid rgba(139, 92, 246, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 24px var(--accent-glow);
+    }
+    .hero-text h1 {
+      font-size: 1.4rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #fff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-text p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Security Notice Box */
+    .sec-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+      margin: 1rem 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    .sec-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #f59e0b;
+    }
+    .sec-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      font-size: 0.77rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+    .sec-item strong {
+      color: #e2e8f0;
+    }
+    .sec-item svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      margin-top: 2px;
+      color: var(--accent);
+    }
+
+    /* Target directory */
+    .target-dir-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .target-dir-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .target-dir-box {
+      display: flex;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 0.45rem 0.75rem;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      font-family: monospace;
+    }
+
+    /* Footer Buttons */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--card-border);
+    }
+    .agree-check {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .agree-check input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+    .btn-install {
+      background: var(--accent-grad);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.6rem;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 16px var(--accent-glow);
+      transition: all 0.2s;
+    }
+    .btn-install:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(139, 92, 246, 0.5);
+    }
+    .btn-install:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    /* Progress Screen */
+    .screen-progress, .screen-complete {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      text-align: center;
+      gap: 1.2rem;
+    }
+    .progress-bar-wrap {
+      width: 80%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 9999px;
+      overflow: hidden;
+      margin-top: 0.8rem;
+    }
+    .progress-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent-grad);
+      border-radius: 9999px;
+      transition: width 0.3s ease;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .success-icon {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--success);
+      box-shadow: 0 0 25px rgba(16, 185, 129, 0.25);
+    }
+
+    /* RTL Support */
+    body.rtl {
+      direction: rtl;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Titlebar -->
+  <div class="titlebar" data-tauri-drag-region>
+    <div class="titlebar-brand" data-tauri-drag-region>
+      <div class="titlebar-icon">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <span id="titleText">Decia Setup</span>
+    </div>
+    <div class="titlebar-controls">
+      <div class="lang-pill" onclick="toggleLang()">
+        <span class="lang-opt active" id="btnEn">EN</span>
+        <span class="lang-opt" id="btnFa">فارسی</span>
+      </div>
+      <button class="win-btn" onclick="minWindow()" title="Minimize">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button class="win-btn close" onclick="closeWindow()" title="Close">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Screen 1: Welcome & Advisory -->
+  <div class="content" id="screenWelcome">
+    <div>
+      <div class="hero">
+        <div class="hero-logo">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        </div>
+        <div class="hero-text">
+          <h1 id="heroTitle">Decia AI Agent</h1>
+          <p id="heroSub">Autonomous & Interactive Coding Assistant</p>
+        </div>
+      </div>
+
+      <!-- Security Advisory Card -->
+      <div class="sec-card">
+        <div class="sec-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span id="secTitle">Security & Permissions Advisory:</span>
+        </div>
+
+        <div class="sec-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <div>
+            <strong id="sec1Head">Local Machine Access:</strong>
+            <span id="sec1Body">Decia executes directly on your system to analyze workspace files and run development commands.</span>
+          </div>
+        </div>
+
+        <div class="sec-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <div>
+            <strong id="sec2Head">Access Gate Protection:</strong>
+            <span id="sec2Body">Built-in permission gates safeguard against unauthorized command execution without explicit confirmation.</span>
+          </div>
+        </div>
+
+        <div class="sec-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <div>
+            <strong id="sec3Head">Provider Caution:</strong>
+            <span id="sec3Body">Exercise vigilance when configuring third-party or unofficial model endpoints and API keys.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Target Dir -->
+      <div class="target-dir-wrap">
+        <span class="target-dir-label" id="dirLabel">Destination Folder:</span>
+        <div class="target-dir-box" id="targetDirDisplay">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <label class="agree-check">
+        <input type="checkbox" id="checkAgree" onchange="onAgreeChanged(this.checked)">
+        <span id="agreeText">I understand the security notice and supervise agent activity</span>
+      </label>
+      <button class="btn-install" id="btnInstall" onclick="startInstall()" disabled>Install Decia</button>
+    </div>
+  </div>
+
+  <!-- Screen 2: Installing Progress -->
+  <div class="content screen-progress" id="screenProgress">
+    <div style="margin-top:auto;">
+      <div class="hero-logo" style="margin: 0 auto 1.2rem auto; width: 60px; height: 60px;">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </div>
+      <h2 style="font-size:1.25rem;font-weight:700;" id="progTitle">Installing Decia...</h2>
+      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.4rem;" id="progStatus">Extracting core binaries & assets...</p>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="progFill"></div>
+      </div>
+    </div>
+    <div style="margin-top:auto;"></div>
+  </div>
+
+  <!-- Screen 3: Complete -->
+  <div class="content screen-complete" id="screenComplete">
+    <div style="margin-top:auto;">
+      <div class="success-icon" style="margin: 0 auto 1.2rem auto;">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <h2 style="font-size:1.35rem;font-weight:800;" id="compTitle">Installation Complete!</h2>
+      <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.4rem;" id="compSub">Decia desktop workspace is ready to use.</p>
+      
+      <div style="display:flex;gap:0.8rem;justify-content:center;margin-top:1.8rem;">
+        <button class="btn-install" style="padding:0.75rem 2rem;font-size:0.95rem;" onclick="launchDeciaNow()" id="btnLaunch">Launch Decia</button>
+        <button class="win-btn" style="border:1px solid var(--card-border);padding:0.75rem 1.4rem;width:auto;height:auto;font-size:0.88rem;border-radius:8px;" onclick="closeWindow()" id="btnClose">Close</button>
+      </div>
+    </div>
+    <div style="margin-top:auto;"></div>
+  </div>
+
+  <script>
+    let currentLang = 'en';
+    let installPath = '';
+
+    const i18n = {
+      en: {
+        title: "Decia Setup",
+        heroTitle: "Decia AI Agent",
+        heroSub: "Autonomous & Interactive Coding Assistant",
+        secTitle: "Security & Permissions Advisory:",
+        sec1Head: "Local Machine Access: ",
+        sec1Body: "Decia executes directly on your system to inspect workspace files and run development commands.",
+        sec2Head: "Access Gate Protection: ",
+        sec2Body: "Built-in permission gates safeguard against unauthorized command execution without explicit confirmation.",
+        sec3Head: "Provider Caution: ",
+        sec3Body: "Exercise vigilance when configuring third-party or unofficial model endpoints and API keys.",
+        dirLabel: "Destination Folder:",
+        agree: "I understand the security notice and agree to supervise agent activity",
+        install: "Install Decia",
+        progTitle: "Installing Decia...",
+        progStatus: "Extracting core binaries & assets...",
+        compTitle: "Installation Complete!",
+        compSub: "Decia desktop workspace is ready to use.",
+        launch: "Launch Decia Now",
+        close: "Close"
+      },
+      fa: {
+        title: "نصب‌کننده نرم‌افزار دسیـا",
+        heroTitle: "دستیار هوشمند برنامه‌نویسی دسیـا",
+        heroSub: "فضای کار هوشمند و عاملیت برنامه‌نویسی محلی",
+        secTitle: "راهنما و هشدارهای امنیتی و سطح دسترسی‌ها:",
+        sec1Head: "اجرای مستقیم در سیستم: ",
+        sec1Body: "دسیـا مستقیماً بر روی رایانه شما اجرا شده و فایل‌های پروژه را بررسی و دستورات ترمینال را اجرا می‌کند.",
+        sec2Head: "دروازه امنیتی Access Gate: ",
+        sec2Body: "برای جلوگیری از دستورات ناخواسته، لایه‌های تایید صریح کاربر در برنامه پیاده‌سازی شده است.",
+        sec3Head: "احتیاط در اتصال به پروایدرها: ",
+        sec3Body: "هنگام تنظیم کلیدهای دسترسی و آدرس‌های اندپوینت غیررسمی، حتماً جوانب احتیاط را رعایت کنید.",
+        dirLabel: "مسیر نصب نرم‌افزار:",
+        agree: "نکات امنیتی را مطالعه کرده و بر عاملیت ایجنت نظارت خواهم داشت",
+        install: "شروع نصب دسیـا",
+        progTitle: "در حال نصب نرم‌افزار دسیـا...",
+        progStatus: "استخراج فایل‌ها و باینری‌های هسته...",
+        compTitle: "نصب با موفقیت انجام شد!",
+        compSub: "دسیـا با موفقیت بر روی سیستم شما نصب گردید و آماده اجرا است.",
+        launch: "اجرای دستیار دسیـا",
+        close: "بستن"
+      }
+    };
+
+    function applyLang() {
+      const t = i18n[currentLang];
+      document.body.className = currentLang === 'fa' ? 'rtl' : '';
+      document.getElementById('titleText').textContent = t.title;
+      document.getElementById('heroTitle').textContent = t.heroTitle;
+      document.getElementById('heroSub').textContent = t.heroSub;
+      document.getElementById('secTitle').textContent = t.secTitle;
+      document.getElementById('sec1Head').textContent = t.sec1Head;
+      document.getElementById('sec1Body').textContent = t.sec1Body;
+      document.getElementById('sec2Head').textContent = t.sec2Head;
+      document.getElementById('sec2Body').textContent = t.sec2Body;
+      document.getElementById('sec3Head').textContent = t.sec3Head;
+      document.getElementById('sec3Body').textContent = t.sec3Body;
+      document.getElementById('dirLabel').textContent = t.dirLabel;
+      document.getElementById('agreeText').textContent = t.agree;
+      document.getElementById('btnInstall').textContent = t.install;
+      document.getElementById('progTitle').textContent = t.progTitle;
+      document.getElementById('compTitle').textContent = t.compTitle;
+      document.getElementById('compSub').textContent = t.compSub;
+      document.getElementById('btnLaunch').textContent = t.launch;
+      document.getElementById('btnClose').textContent = t.close;
+
+      document.getElementById('btnEn').className = 'lang-opt' + (currentLang==='en'?' active':'');
+      document.getElementById('btnFa').className = 'lang-opt' + (currentLang==='fa'?' active':'');
+    }
+
+    function toggleLang() {
+      currentLang = currentLang === 'en' ? 'fa' : 'en';
+      applyLang();
+    }
+
+    function onAgreeChanged(val) {
+      document.getElementById('btnInstall').disabled = !val;
+    }
+
+    function minWindow() {
+      if (window.__TAURI__) {
+        window.__TAURI__.core.invoke('minimize_installer');
+      }
+    }
+
+    function closeWindow() {
+      if (window.__TAURI__) {
+        window.__TAURI__.core.invoke('close_installer');
+      } else {
+        window.close();
+      }
+    }
+
+    async function initDir() {
+      try {
+        if (window.__TAURI__) {
+          installPath = await window.__TAURI__.core.invoke('get_default_install_dir');
+        } else {
+          installPath = "C:\\Users\\Default\\AppData\\Local\\Decia";
+        }
+      } catch (e) {
+        installPath = "C:\\Decia";
+      }
+      document.getElementById('targetDirDisplay').textContent = installPath;
+    }
+
+    async function startInstall() {
+      document.getElementById('screenWelcome').style.display = 'none';
+      const progScreen = document.getElementById('screenProgress');
+      progScreen.style.display = 'flex';
+
+      const fill = document.getElementById('progFill');
+      const status = document.getElementById('progStatus');
+
+      fill.style.width = '30%';
+      status.textContent = currentLang === 'fa' ? 'در حال استخراج باینری اصلی...' : 'Extracting Decia engine...';
+
+      setTimeout(async () => {
+        fill.style.width = '70%';
+        status.textContent = currentLang === 'fa' ? 'در حال ایجاد شورتکات‌های دسکتاپ و منو...' : 'Creating desktop & start menu shortcuts...';
+
+        try {
+          if (window.__TAURI__) {
+            await window.__TAURI__.core.invoke('perform_install', { targetDir: installPath });
+          }
+          fill.style.width = '100%';
+          status.textContent = currentLang === 'fa' ? 'نصب تکمیل گردید.' : 'Installation finalized.';
+
+          setTimeout(() => {
+            progScreen.style.display = 'none';
+            document.getElementById('screenComplete').style.display = 'flex';
+          }, 400);
+        } catch (err) {
+          alert("Error: " + err);
+        }
+      }, 500);
+    }
+
+    async function launchDeciaNow() {
+      if (window.__TAURI__) {
+        await window.__TAURI__.core.invoke('launch_decia', { targetDir: installPath });
+      }
+    }
+
+    initDir();
+    applyLang();
+  </script>
+</body>
+</html>

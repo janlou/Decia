@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Decia Setup",
+  "version": "0.1.0",
+  "identifier": "com.decia.setup",
+  "build": {
+    "frontendDist": "./ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Decia Setup",
+        "width": 680,
+        "height": 550,
+        "resizable": false,
+        "decorations": false,
+        "transparent": false,
+        "center": true
+      }
+    ]
+  }
+}
