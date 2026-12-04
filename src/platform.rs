@@ -645,6 +645,7 @@ pub fn focus_app_window_hwnd(hwnd: isize) {
         return;
     }
     trigger_show_window_callback();
+    #[link(name = "user32")]
     unsafe extern "system" {
         fn IsWindow(hwnd: isize) -> i32;
         fn IsIconic(hwnd: isize) -> i32;
@@ -655,8 +656,11 @@ pub fn focus_app_window_hwnd(hwnd: isize) {
         fn SetFocus(hWnd: isize) -> isize;
         fn SwitchToThisWindow(hWnd: isize, fUnknown: i32) -> ();
         fn GetWindowThreadProcessId(hwnd: isize, lpdwProcessId: *mut u32) -> u32;
-        fn GetCurrentThreadId() -> u32;
         fn AttachThreadInput(idAttach: u32, idAttachTo: u32, fAttach: i32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
     }
     unsafe {
         if IsWindow(hwnd) == 0 {
@@ -720,12 +724,16 @@ pub fn focus_existing_app_window() {
     }
 
     type EnumWindowsProc = unsafe extern "system" fn(hwnd: isize, lparam: isize) -> i32;
+    #[link(name = "user32")]
     unsafe extern "system" {
         fn EnumWindows(lpEnumFunc: EnumWindowsProc, lParam: isize) -> i32;
         fn GetWindowTextW(hWnd: isize, lpString: *mut u16, nMaxCount: i32) -> i32;
         fn GetPropW(hWnd: isize, lpString: *const u16) -> isize;
-        fn GetCurrentProcessId() -> u32;
         fn GetWindowThreadProcessId(hwnd: isize, lpdwProcessId: *mut u32) -> u32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcessId() -> u32;
     }
     unsafe extern "system" fn enum_proc(hwnd: isize, lparam: isize) -> i32 {
         let my_pid = lparam as u32;
@@ -781,10 +789,14 @@ pub fn get_app_hwnd() -> isize {
         return saved;
     }
     type EnumWindowsProc = unsafe extern "system" fn(hwnd: isize, lparam: isize) -> i32;
+    #[link(name = "user32")]
     unsafe extern "system" {
-        fn GetCurrentProcessId() -> u32;
         fn GetWindowThreadProcessId(hwnd: isize, lpdwProcessId: *mut u32) -> u32;
         fn EnumWindows(lpEnumFunc: EnumWindowsProc, lParam: isize) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcessId() -> u32;
     }
     unsafe {
         let my_pid = GetCurrentProcessId();
@@ -1577,11 +1589,15 @@ pub fn set_native_window_theme(theme: &str) {
     }
 
     type EnumWindowsProc = unsafe extern "system" fn(hwnd: isize, lparam: isize) -> i32;
+    #[link(name = "user32")]
     unsafe extern "system" {
-        fn GetCurrentProcessId() -> u32;
         fn GetWindowThreadProcessId(hwnd: isize, lpdwProcessId: *mut u32) -> u32;
         fn EnumWindows(lpEnumFunc: EnumWindowsProc, lParam: isize) -> i32;
         fn GetWindowLongW(hWnd: isize, nIndex: i32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcessId() -> u32;
     }
 
     unsafe {
