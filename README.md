@@ -10,16 +10,17 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](#building-desktop-app-from-source)
-[![Core](https://img.shields.io/badge/Backend-Rust%20%2B%20Tauri%20v2-orange.svg)](#architecture)
+[![Core](https://img.shields.io/badge/Backend-Rust-orange.svg)](#architecture)
 
 </div>
 
 ---
 
-**Decia** is engineered from the ground up around two core goals: **dramatically reducing token costs** and **maximizing execution speed** — even on modest hardware. By combining a lightweight compiled **Rust** backend with native OS WebViews (Tauri v2), Decia avoids heavy Electron/Chromium overhead while giving you full control over models, context, and local privacy.
+**Decia** is engineered from the ground up around two core goals: **dramatically reducing token costs** and **maximizing execution speed** — even on modest hardware. By combining a lightweight compiled **Rust** backend with native OS WebViews, Decia avoids heavy Electron/Chromium overhead while giving you full control over models, context, and local privacy.
 
 ## What Makes Decia Different
 
+- **Non-Interruptive Mid-Task Message Editing** — No matter what stage the agent is currently in while executing your request, if you see things progressing well but realize you missed a detail, you can edit your sent message mid-run without interrupting or restarting the active work.
 - **Dual-Model Decision Orchestration** — Strategically delegates routing, planning, risk checks, and verification to fast Decision/Classification models instead of burning expensive main LLM tokens, delivering noticeably faster project execution.
 - **Continuous Context & Token Cost Optimization** — Automatic pre-overflow history compaction, smart head+tail tool output trimming, and isolated sub-agent memory keep context lean and prevent runaway token bills.
 - **Local Semantic Codebase Search** — Built-in local embedding inference paired with SQLite FTS5 indexing pinpoints exact symbols and files in large codebases without wasting tokens reading entire repositories.
@@ -49,7 +50,7 @@ Decia's Rust + Tauri v2 architecture keeps memory and CPU footprint low. Enablin
 ## Architecture
 
 - `src/` — Rust backend core (Axum HTTP/NDJSON server, SQLite storage, OS sandbox, agent loop, decision engine, local embeddings, and embedded Vanilla JS/CSS UI)
-- `src-tauri/` — Tauri v2 desktop shell (native WebView2 / WKWebView / WebKitGTK, tray & multi-OS bundling)
+- `src-tauri/` — Desktop shell (native WebView2 / WKWebView / WebKitGTK, tray & multi-OS bundling)
 - `installer/` & `installer_nsis/` — Desktop installer packaging
 - `assets/` — Application icons and vector assets
 
@@ -59,7 +60,7 @@ Decia's Rust + Tauri v2 architecture keeps memory and CPU footprint low. Enablin
 
 ### Prerequisites
 - **Rust** (stable toolchain)
-- **Tauri CLI v2:** `cargo install tauri-cli --version "^2"`
+- **Desktop Bundler CLI:** `cargo install tauri-cli --version "^2"`
 - **Linux only (Debian/Ubuntu):**
   ```bash
   sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
