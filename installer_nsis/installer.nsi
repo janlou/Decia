@@ -1,4 +1,4 @@
-Unicode True
+﻿Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
@@ -18,9 +18,10 @@ InstallDirRegKey HKCU "Software\Decia" "Install_Dir"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 
-BrandingText "Decia AI Agent • دشیا"
+BrandingText "Decia AI Agent"
 
 !define MUI_ABORTWARNING
+!define MUI_LANGDLL_ALLLANGUAGES
 
 ; Welcome Page
 !insertmacro MUI_PAGE_WELCOME
@@ -34,6 +35,9 @@ BrandingText "Decia AI Agent • دشیا"
 ; Directory Page
 !insertmacro MUI_PAGE_DIRECTORY
 
+; Components Page (Optional Desktop & Start Menu Shortcuts)
+!insertmacro MUI_PAGE_COMPONENTS
+
 ; Instfiles Page
 !insertmacro MUI_PAGE_INSTFILES
 
@@ -46,37 +50,115 @@ BrandingText "Decia AI Agent • دشیا"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
-; Languages (English default, Farsi selectable)
+; Languages (All 7 languages supported by Decia)
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Farsi"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "German"
+!insertmacro MUI_LANGUAGE "French"
+!insertmacro MUI_LANGUAGE "Russian"
 
 LicenseLangString mySecurityNotice ${LANG_ENGLISH} "security_en.txt"
 LicenseLangString mySecurityNotice ${LANG_FARSI} "security_fa.txt"
+LicenseLangString mySecurityNotice ${LANG_SIMPCHINESE} "security_zh.txt"
+LicenseLangString mySecurityNotice ${LANG_SPANISH} "security_es.txt"
+LicenseLangString mySecurityNotice ${LANG_GERMAN} "security_de.txt"
+LicenseLangString mySecurityNotice ${LANG_FRENCH} "security_fr.txt"
+LicenseLangString mySecurityNotice ${LANG_RUSSIAN} "security_ru.txt"
 
 LangString SEC_TITLE ${LANG_ENGLISH} "Security & Local System Permissions Advisory:"
 LangString SEC_TITLE ${LANG_FARSI} "راهنما و هشدارهای امنیتی و سطح دسترسی‌ها:"
+LangString SEC_TITLE ${LANG_SIMPCHINESE} "安全与本地系统权限提示："
+LangString SEC_TITLE ${LANG_SPANISH} "Aviso de seguridad y permisos del sistema local:"
+LangString SEC_TITLE ${LANG_GERMAN} "Hinweis zu Sicherheit und lokalen Systemberechtigungen:"
+LangString SEC_TITLE ${LANG_FRENCH} "Avis de sécurité et d'autorisations système :"
+LangString SEC_TITLE ${LANG_RUSSIAN} "Уведомление о безопасности и локальных разрешениях:"
 
 LangString SEC_AGREE ${LANG_ENGLISH} "Please review the security guidelines above, then click Continue."
 LangString SEC_AGREE ${LANG_FARSI} "لطفاً نکات امنیتی فوق را مطالعه فرموده و سپس بر روی ادامه کلیک نمایید."
+LangString SEC_AGREE ${LANG_SIMPCHINESE} "请阅读以上安全提示，然后点击“继续”。"
+LangString SEC_AGREE ${LANG_SPANISH} "Por favor, revisa las indicaciones de seguridad y haz clic en Continuar."
+LangString SEC_AGREE ${LANG_GERMAN} "Bitte lesen Sie die Sicherheitshinweise oben und klicken Sie auf Weiter."
+LangString SEC_AGREE ${LANG_FRENCH} "Veuillez lire les consignes de sécurité ci-dessus, puis cliquez sur Continuer."
+LangString SEC_AGREE ${LANG_RUSSIAN} "Пожалуйста, ознакомьтесь с рекомендациями выше и нажмите «Продолжить»."
 
 LangString SEC_BTN ${LANG_ENGLISH} "Continue"
 LangString SEC_BTN ${LANG_FARSI} "ادامه"
+LangString SEC_BTN ${LANG_SIMPCHINESE} "继续"
+LangString SEC_BTN ${LANG_SPANISH} "Continuar"
+LangString SEC_BTN ${LANG_GERMAN} "Weiter"
+LangString SEC_BTN ${LANG_FRENCH} "Continuer"
+LangString SEC_BTN ${LANG_RUSSIAN} "Продолжить"
 
 LangString RUN_TEXT ${LANG_ENGLISH} "Launch Decia Agent now"
 LangString RUN_TEXT ${LANG_FARSI} "اجرای دستیار هوشمند دشیا"
+LangString RUN_TEXT ${LANG_SIMPCHINESE} "立即启动 Decia"
+LangString RUN_TEXT ${LANG_SPANISH} "Iniciar Decia ahora"
+LangString RUN_TEXT ${LANG_GERMAN} "Decia jetzt starten"
+LangString RUN_TEXT ${LANG_FRENCH} "Lancer Decia maintenant"
+LangString RUN_TEXT ${LANG_RUSSIAN} "Запустить Decia сейчас"
 
-Section "Decia Core" SecCore
+LangString SEC_CORE_NAME ${LANG_ENGLISH} "Decia Application (Required)"
+LangString SEC_CORE_NAME ${LANG_FARSI} "برنامه اصلی دشیا (الزامی)"
+LangString SEC_CORE_NAME ${LANG_SIMPCHINESE} "Decia 主程序（必选）"
+LangString SEC_CORE_NAME ${LANG_SPANISH} "Aplicación Decia (Obligatorio)"
+LangString SEC_CORE_NAME ${LANG_GERMAN} "Decia-Anwendung (Erforderlich)"
+LangString SEC_CORE_NAME ${LANG_FRENCH} "Application Decia (Requis)"
+LangString SEC_CORE_NAME ${LANG_RUSSIAN} "Приложение Decia (обязательно)"
+
+LangString SEC_DESKTOP_NAME ${LANG_ENGLISH} "Desktop Shortcut"
+LangString SEC_DESKTOP_NAME ${LANG_FARSI} "ایجاد میانبر روی دسکتاپ"
+LangString SEC_DESKTOP_NAME ${LANG_SIMPCHINESE} "创建桌面快捷方式"
+LangString SEC_DESKTOP_NAME ${LANG_SPANISH} "Acceso directo en el escritorio"
+LangString SEC_DESKTOP_NAME ${LANG_GERMAN} "Desktop-Verknüpfung"
+LangString SEC_DESKTOP_NAME ${LANG_FRENCH} "Raccourci sur le Bureau"
+LangString SEC_DESKTOP_NAME ${LANG_RUSSIAN} "Ярлык на рабочем столе"
+
+LangString SEC_STARTMENU_NAME ${LANG_ENGLISH} "Start Menu Shortcuts"
+LangString SEC_STARTMENU_NAME ${LANG_FARSI} "ایجاد میانبر در منوی استارت"
+LangString SEC_STARTMENU_NAME ${LANG_SIMPCHINESE} "创建开始菜单快捷方式"
+LangString SEC_STARTMENU_NAME ${LANG_SPANISH} "Accesos directos en el menú Inicio"
+LangString SEC_STARTMENU_NAME ${LANG_GERMAN} "Startmenü-Verknüpfungen"
+LangString SEC_STARTMENU_NAME ${LANG_FRENCH} "Raccourcis du menu Démarrer"
+LangString SEC_STARTMENU_NAME ${LANG_RUSSIAN} "Ярлыки в меню «Пуск»"
+
+LangString DESC_CORE ${LANG_ENGLISH} "Core Decia application files and uninstaller."
+LangString DESC_CORE ${LANG_FARSI} "فایل‌های اصلی برنامه دشیا و ابزار حذف برنامه."
+LangString DESC_CORE ${LANG_SIMPCHINESE} "Decia 核心程序文件及卸载程序。"
+LangString DESC_CORE ${LANG_SPANISH} "Archivos principales de Decia y desinstalador."
+LangString DESC_CORE ${LANG_GERMAN} "Zentrale Decia-Programmdateien und Deinstallationsprogramm."
+LangString DESC_CORE ${LANG_FRENCH} "Fichiers principaux de Decia et programme de désinstallation."
+LangString DESC_CORE ${LANG_RUSSIAN} "Основные файлы Decia и программа удаления."
+
+LangString DESC_DESKTOP ${LANG_ENGLISH} "Creates a Decia shortcut icon on your Desktop."
+LangString DESC_DESKTOP ${LANG_FARSI} "یک میانبر برای اجرای سریع دشیا روی دسکتاپ ایجاد می‌کند."
+LangString DESC_DESKTOP ${LANG_SIMPCHINESE} "在桌面创建 Decia 快捷方式。"
+LangString DESC_DESKTOP ${LANG_SPANISH} "Crea un acceso directo de Decia en el escritorio."
+LangString DESC_DESKTOP ${LANG_GERMAN} "Erstellt eine Decia-Verknüpfung auf dem Desktop."
+LangString DESC_DESKTOP ${LANG_FRENCH} "Crée un raccourci Decia sur votre Bureau."
+LangString DESC_DESKTOP ${LANG_RUSSIAN} "Создаёт ярлык Decia на рабочем столе."
+
+LangString DESC_STARTMENU ${LANG_ENGLISH} "Adds Decia and Uninstall shortcuts to the Windows Start Menu."
+LangString DESC_STARTMENU ${LANG_FARSI} "میانبرهای دشیا را به منوی استارت ویندوز اضافه می‌کند."
+LangString DESC_STARTMENU ${LANG_SIMPCHINESE} "在 Windows 开始菜单中添加 Decia 快捷方式。"
+LangString DESC_STARTMENU ${LANG_SPANISH} "Agrega accesos directos de Decia al menú Inicio de Windows."
+LangString DESC_STARTMENU ${LANG_GERMAN} "Fügt Decia-Verknüpfungen zum Windows-Startmenü hinzu."
+LangString DESC_STARTMENU ${LANG_FRENCH} "Ajoute les raccourcis Decia au menu Démarrer de Windows."
+LangString DESC_STARTMENU ${LANG_RUSSIAN} "Добавляет ярлыки Decia в меню «Пуск» Windows."
+
+Function .onInit
+  !insertmacro MUI_LANGDLL_DISPLAY
+FunctionEnd
+
+Section "$(SEC_CORE_NAME)" SecCore
+  SectionIn RO
   SetOutPath "$INSTDIR"
   
   File "Decia.exe"
   File "icon.ico"
   
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  
-  CreateDirectory "$SMPROGRAMS\Decia"
-  CreateShortcut "$SMPROGRAMS\Decia\Decia.lnk" "$INSTDIR\Decia.exe" "" "$INSTDIR\icon.ico" 0
-  CreateShortcut "$SMPROGRAMS\Decia\Uninstall Decia.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
-  CreateShortcut "$DESKTOP\Decia.lnk" "$INSTDIR\Decia.exe" "" "$INSTDIR\icon.ico" 0
   
   WriteRegStr HKCU "Software\Decia" "Install_Dir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayName" "Decia 0.1.1"
@@ -86,21 +168,33 @@ Section "Decia Core" SecCore
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "Publisher" "Decia Project"
 SectionEnd
 
+Section "$(SEC_DESKTOP_NAME)" SecDesktop
+  CreateShortcut "$DESKTOP\Decia.lnk" "$INSTDIR\Decia.exe" "" "$INSTDIR\icon.ico" 0
+SectionEnd
+
+Section "$(SEC_STARTMENU_NAME)" SecStartMenu
+  CreateDirectory "$SMPROGRAMS\Decia"
+  CreateShortcut "$SMPROGRAMS\Decia\Decia.lnk" "$INSTDIR\Decia.exe" "" "$INSTDIR\icon.ico" 0
+  CreateShortcut "$SMPROGRAMS\Decia\Uninstall Decia.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} $(DESC_CORE)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} $(DESC_DESKTOP)
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} $(DESC_STARTMENU)
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
 Section "Uninstall"
   Delete "$DESKTOP\Decia.lnk"
   Delete "$SMPROGRAMS\Decia\Decia.lnk"
   Delete "$SMPROGRAMS\Decia\Uninstall Decia.lnk"
   RMDir "$SMPROGRAMS\Decia"
-  
+
   Delete "$INSTDIR\Decia.exe"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  
+
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia"
   DeleteRegKey HKCU "Software\Decia"
 SectionEnd
-
-Function .onInit
-  !insertmacro MUI_LANGDLL_DISPLAY
-FunctionEnd
