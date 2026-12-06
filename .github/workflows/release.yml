@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach assets to (e.g. v0.1.1)"
+        required: true
+        type: string
+      windows_only:
+        description: "Build only Windows installer"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -24,23 +35,27 @@ jobs:
             args: ""
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
+        uses: actions/checkout@v4
+      - if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
+        uses: Swatinem/rust-cache@v2
 
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: matrix.platform == 'ubuntu-22.04' && (github.event_name == 'push' || !inputs.windows_only)
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install Tauri CLI
+        if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
         run: cargo install tauri-cli --version "^2" --locked
 
       - name: Build Tauri Desktop Bundle (macOS & Linux)
-        if: matrix.platform != 'windows-latest'
+        if: matrix.platform != 'windows-latest' && (github.event_name == 'push' || !inputs.windows_only)
         working-directory: src-tauri
         run: cargo tauri build ${{ matrix.args }}
 
@@ -52,6 +67,7 @@ jobs:
           cargo tauri build --no-bundle
           cd ..
           Copy-Item -Force "src-tauri\target\release\decia-desktop.exe" "installer_nsis\Decia.exe"
+          New-Item -ItemType Directory -Force -Path "target" | Out-Null
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             $nsisExe = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
             if (Test-Path $nsisExe) {
@@ -64,8 +80,10 @@ jobs:
           makensis "installer_nsis\installer.nsi"
 
       - name: Upload Release Assets
+        if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           files: |
             target/Decia-Setup-*.exe
             src-tauri/target/**/release/bundle/dmg/*.dmg
