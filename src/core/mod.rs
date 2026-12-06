@@ -680,10 +680,7 @@ async fn run_native_tool_loop(
 ) -> Result<serde_json::Value, Option<String>> {
     let flow_start = std::time::Instant::now();
     let cancelled = || cancel.as_ref().map_or(false, |c| c.load(std::sync::atomic::Ordering::Relaxed));
-    let mut unified_sys = crate::sessions::chat_system_text_with_project(active_proj_ref);
-    if send_tools {
-        unified_sys.push_str("\n\n[CRITICAL — Plan Checklist]: On your VERY FIRST tool-calling response for any multi-step task, you MUST include a `TASKS:` block in your text content alongside your tool call(s), listing 2-5 concise subtasks in the user's language:\nTASKS:\n- <step 1>\n- <step 2>\n- <step 3>");
-    }
+    let unified_sys = crate::sessions::chat_system_text_with_project(active_proj_ref);
 
     // Build monotonic user prompt (history -> browser -> symbols -> completed_steps -> user request)
     let mut user_msg = String::new();
@@ -726,28 +723,31 @@ async fn run_native_tool_loop(
     }
     user_msg.push_str(message);
 
-    let user_content = if images.is_empty() {
-        serde_json::json!(user_msg)
-    } else {
-        let img_refs: Vec<Option<String>> = message
-            .lines()
-            .filter(|l| l.starts_with("[Attached Image: "))
-            .map(|l| {
-                l.split(" | ref: \"")
-                    .nth(1)
-                    .and_then(|rest| rest.strip_suffix("\"]"))
-                    .map(String::from)
-            })
-            .collect();
-        let mut parts = vec![serde_json::json!({ "type": "text", "text": user_msg })];
-        for (idx, img) in images.iter().enumerate() {
-            if let Some(ref_txt) = img_refs.get(idx).and_then(|r| r.as_deref()).filter(|s| !s.is_empty()) {
-                parts.push(serde_json::json!({ "type": "text", "text": format!("[Image ref: \"{}\"]", ref_txt) }));
+    let build_user_content = |txt: &str| -> serde_json::Value {
+        if images.is_empty() {
+            serde_json::json!(txt)
+        } else {
+            let img_refs: Vec<Option<String>> = message
+                .lines()
+                .filter(|l| l.starts_with("[Attached Image: "))
+                .map(|l| {
+                    l.split(" | ref: \"")
+                        .nth(1)
+                        .and_then(|rest| rest.strip_suffix("\"]"))
+                        .map(String::from)
+                })
+                .collect();
+            let mut parts = vec![serde_json::json!({ "type": "text", "text": txt })];
+            for (idx, img) in images.iter().enumerate() {
+                if let Some(ref_txt) = img_refs.get(idx).and_then(|r| r.as_deref()).filter(|s| !s.is_empty()) {
+                    parts.push(serde_json::json!({ "type": "text", "text": format!("[Image ref: \"{}\"]", ref_txt) }));
+                }
+                parts.push(serde_json::json!({ "type": "image_url", "image_url": { "url": img } }));
             }
-            parts.push(serde_json::json!({ "type": "image_url", "image_url": { "url": img } }));
+            serde_json::json!(parts)
         }
-        serde_json::json!(parts)
     };
+    let user_content = build_user_content(&user_msg);
 
     let mut messages = vec![
         serde_json::json!({ "role": "system", "content": unified_sys }),
@@ -930,16 +930,7 @@ async fn run_native_tool_loop(
 
         executed_any_tool = true;
         if planned_subtasks.is_empty() {
-            let mut extracted = crate::sessions::extract_planned_tasks(&turn.content);
-            if extracted.is_none() && !engines.is_empty() && !decision_fb.is_degraded() {
-                let (dec_tasks, err_opt) = crate::decision::decide_subtasks_for_goal(client, engines, message, &cancelled).await;
-                if let Some(err) = err_opt {
-                    decision_fb.notify(&err, emit);
-                }
-                if !dec_tasks.is_empty() {
-                    extracted = Some(dec_tasks);
-                }
-            }
+            let extracted = crate::sessions::extract_planned_tasks(&turn.content);
             let tasks = extracted.unwrap_or_else(|| {
                 let mut phases: Vec<String> = Vec::new();
                 let mut has_read = false;
@@ -1150,13 +1141,7 @@ async fn run_native_tool_loop(
                         if let Some(existing) = all_diffs.iter_mut().find(|x| {
                             x.get("file_path").or_else(|| x.get("file_name")).and_then(|v| v.as_str()).unwrap_or("").replace('\\', "/").to_lowercase() == fkey
                         }) {
-                            let prev_add = existing.get("added").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let prev_rem = existing.get("removed").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let cur_add = d.get("added").and_then(|v| v.as_u64()).unwrap_or(0);
-                            let cur_rem = d.get("removed").and_then(|v| v.as_u64()).unwrap_or(0);
-                            *existing = d;
-                            existing["added"] = serde_json::json!(prev_add + cur_add);
-                            existing["removed"] = serde_json::json!(prev_rem + cur_rem);
+                            *existing = crate::tools::merge_file_diffs(existing, &d);
                         } else {
                             all_diffs.push(d);
                         }
@@ -1209,11 +1194,13 @@ async fn run_native_tool_loop(
         }
 
         // Phase-Boundary Micro-Reset: keep System + Tools prefix intact, replace bloated intra-turn
-        // history with the ~200-token Live State Card once message context exceeds ~9,000 tokens.
+        // history with the ~200-token Live State Card only when context grows genuinely large
+        // (avoiding premature resets on normal turns that would thrash the KV prefix cache).
         if messages.len() >= 8 {
-            let est_phase_tokens: usize = messages.iter().map(|m| m.to_string().len() / 3 + 4).sum();
+            let est_phase_tokens: usize = messages.iter().map(|m| m.to_string().len() / 4 + 4).sum();
             let had_edit_this_turn = turn.tool_calls.iter().any(|tc| matches!(tc.name.as_str(), "edit_file" | "write_file" | "create_file"));
-            if est_phase_tokens > 9_500 || (had_edit_this_turn && est_phase_tokens > 7_500) {
+            let micro_reset_threshold = ((ctx_limit as f64) * 0.45).clamp(28_000.0, 48_000.0) as usize;
+            if est_phase_tokens > micro_reset_threshold || (had_edit_this_turn && est_phase_tokens > micro_reset_threshold.saturating_sub(4_000)) {
                 let phase_label = active_subtask.as_deref().unwrap_or("Continue task execution & verification");
                 let card_text = state_card.render_compact_card(phase_label);
                 let sys_msg = messages[0].clone();

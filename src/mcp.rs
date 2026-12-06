@@ -389,7 +389,7 @@ async fn fetch_sse_tools(cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, Stri
         .map_err(|e| format!("Failed to read response body: {}", e))?;
 
     let val = extract_json_rpc(&body_text)
-        .ok_or_else(|| format!("Invalid JSON response: {}", if body_text.len() > 120 { &body_text[..120] } else { &body_text }))?;
+        .ok_or_else(|| format!("Invalid JSON response: {}", body_text.chars().take(120).collect::<String>()))?;
 
     if let Some(err_obj) = val.get("error") {
         let msg = err_obj.get("message").and_then(|m| m.as_str()).unwrap_or("Server returned JSON-RPC error");
@@ -610,7 +610,7 @@ async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_jso
         .map_err(|e| format!("Failed to read response body: {}", e))?;
 
     let val = extract_json_rpc(&body_text)
-        .ok_or_else(|| format!("Invalid JSON response: {}", if body_text.len() > 120 { &body_text[..120] } else { &body_text }))?;
+        .ok_or_else(|| format!("Invalid JSON response: {}", body_text.chars().take(120).collect::<String>()))?;
 
     format_mcp_call_result(&val, tool_name)
 }

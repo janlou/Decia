@@ -94,9 +94,15 @@ pub struct Settings {
     #[serde(default)]
     pub keep_in_tray: Option<bool>,
     #[serde(default)]
+    pub auto_update_enabled: Option<bool>,
+    #[serde(default)]
     pub auto_naming_model: Option<String>,
     pub providers: Option<Vec<ProviderCfg>>,
     pub mcp_servers: Option<Vec<crate::mcp::McpServerConfig>>,
+    #[serde(default)]
+    pub disabled_skills: Option<Vec<String>>,
+    #[serde(default)]
+    pub enabled_builtin_skills: Option<Vec<String>>,
     #[serde(default)]
     pub custom_projects_dir: Option<String>,
     #[serde(default)]

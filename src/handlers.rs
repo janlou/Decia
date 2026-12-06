@@ -279,7 +279,13 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
     if settings.semantic_search_enabled == Some(true) && !crate::embeddings::is_model_installed() {
         settings.semantic_search_enabled = Some(false);
     }
+    if settings.semantic_search_enabled != Some(true) {
+        crate::projects::clear_all_force_semantic_search();
+    }
     if settings.prevent_sleep.is_none() { settings.prevent_sleep = cur.prevent_sleep; }
+    if settings.auto_update_enabled.is_none() { settings.auto_update_enabled = cur.auto_update_enabled; }
+    if settings.disabled_skills.is_none() { settings.disabled_skills = cur.disabled_skills.clone(); }
+    if settings.enabled_builtin_skills.is_none() { settings.enabled_builtin_skills = cur.enabled_builtin_skills.clone(); }
 
     if let Some(list) = settings.providers.as_mut() {
         for p in list.iter_mut() {

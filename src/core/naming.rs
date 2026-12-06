@@ -142,6 +142,26 @@ pub fn fallback_title_from_message(msg: &str) -> String {
         }
     }
 
+    let meta_prefixes = [
+        "tell me briefly",
+        "explain briefly",
+        "can you tell me",
+        "please explain",
+        "please tell me",
+        "briefly explain",
+    ];
+    for prefix in meta_prefixes {
+        if remainder.to_lowercase().starts_with(prefix) {
+            let after = remainder[prefix.len()..].trim_start_matches(|c: char| {
+                c.is_whitespace() || c == '،' || c == ',' || c == ':' || c == '-' || c == '؟' || c == '?'
+            });
+            if !after.is_empty() {
+                remainder = after;
+            }
+            break;
+        }
+    }
+
     let stripped = remainder.trim_matches(|c: char| {
         c == '"'
             || c == '\''
@@ -266,11 +286,12 @@ pub async fn maybe_auto_name_session(
     CRITICAL RULES:\n\
     1. Strict length limit: The title length is strictly limited to a MAXIMUM of 20 characters. Do NOT exceed 20 characters under any circumstance.\n\
     2. Language: Exactly match the language of the user message.\n\
-    3. Ignore conversational greetings, pleasantries, and polite filler words.\n\
+    3. Ignore conversational greetings, pleasantries, polite filler words, and meta-instructions about response style or brevity (e.g. 'tell me briefly', 'be concise', 'can you', 'please explain'). Focus ONLY on the core topic or question.\n\
     4. If the message is purely a greeting or small talk without a specific topic, return a short greeting title matching the user's language.\n\
     5. Return ONLY the plain title text with no quotes, no labels (such as 'Title:'), no prefixes, no punctuation, and no markdown.\n\n\
     Examples:\n\
     - User: 'Can you explain rust lifetimes in detail?' -> Rust Lifetimes\n\
+    - User: 'Tell me briefly what skills you have enabled and what they do' -> Enabled Skills\n\
     - User: 'Hey, how are you doing today?' -> General Chat";
 
     let mut payload = serde_json::json!({
@@ -298,7 +319,7 @@ pub async fn maybe_auto_name_session(
     let client = crate::storage::create_http_client();
     let req = client
         .post(&url)
-        .header("Authorization", auth)
+        .header("Authorization", &auth)
         .header("Content-Type", "application/json")
         .header("HTTP-Referer", "https://decia-agent.app")
         .header("X-OpenRouter-Title", "Decia")
@@ -318,7 +339,39 @@ pub async fn maybe_auto_name_session(
     }
 
     let mut generated_title: Option<String> = None;
-    if let Ok(Ok(resp)) = res {
+    let mut final_resp = match res {
+        Ok(Ok(r)) => Some(r),
+        _ => None,
+    };
+    if let Some(ref resp) = final_resp {
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_resp = final_resp.take().unwrap();
+            let err_body = err_resp.text().await.unwrap_or_default();
+            let learned = crate::model_caps::learn_from_error_response(&p.id, target_model, &err_body);
+            if status.as_u16() == 400 || learned {
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.remove("reasoning_effort");
+                    obj.remove("thinking");
+                    obj.remove("reasoning");
+                    obj.remove("enable_thinking");
+                }
+                crate::model_caps::sanitize_payload_for_model(&p.id, target_model, &mut payload);
+                let retry_req = client
+                    .post(&url)
+                    .header("Authorization", &auth)
+                    .header("Content-Type", "application/json")
+                    .header("HTTP-Referer", "https://decia-agent.app")
+                    .header("X-OpenRouter-Title", "Decia")
+                    .header("X-Title", "Decia")
+                    .json(&payload);
+                if let Ok(Ok(r2)) = tokio::time::timeout(std::time::Duration::from_millis(18000), retry_req.send()).await {
+                    final_resp = Some(r2);
+                }
+            }
+        }
+    }
+    if let Some(resp) = final_resp {
         if resp.status().is_success() {
             if let Ok(val) = resp.json::<serde_json::Value>().await {
                 let raw_content = val

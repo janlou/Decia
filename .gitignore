@@ -17,13 +17,12 @@ installer/target/
 decia-automations.json
 sessions/
 projects/
+skills/
 models/
 *.log
 
-# OS / IDE / Agent rules / Local scripts
+# Local scripts
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-RULES.md
-bump-version.bat

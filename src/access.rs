@@ -356,8 +356,14 @@ pub fn access_scopes(tool: &str, args: &[String], base: &Option<String>) -> Vec<
         "create_file" | "write_file" | "edit_file" | "append_file" | "delete_file" | "mkdir" | "rename_file"
     );
     if let Some(a0) = args.first() {
+        if !write_tool && crate::builtin_skills::is_builtin_path(a0) {
+            return Vec::new();
+        }
         if let Some(d) = access_scope_dir(a0, base) {
-            out.push((d, write_tool));
+            let skills_root = crate::skills::skills_dir().to_string_lossy().into_owned();
+            if write_tool || !path_inside(&d, &skills_root) {
+                out.push((d, write_tool));
+            }
         }
     }
     if matches!(tool, "rename_file" | "copy_file") {

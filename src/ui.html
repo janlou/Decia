@@ -56,7 +56,7 @@ body[data-theme="light"],
     <span class="btn-fixed-lbl"><span lang-en>Sessions</span><span lang-fa>سشن‌ها</span></span>
   </button>
 
-  <button class="mind-btn-fixed" id="mindBtnFixed" onclick="toggleMindDrawer()" aria-label="Project's Memory" data-tip-en="Project's Memory" data-tip-fa="حافظه پروژه">
+  <button class="mind-btn-fixed" id="mindBtnFixed" onclick="toggleMindDrawer()" aria-label="Project Management" data-tip-en="Project Management" data-tip-fa="مدیریت پروژه">
     <div style="position:relative;display:inline-flex;align-items:center;justify-content:center;">
       <svg class="anim-bookmark-icon icon-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path class="bookmark-path" d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>
@@ -69,7 +69,7 @@ body[data-theme="light"],
       </svg>
       <span class="mind-badge-count" id="mindBadgeCount">0</span>
     </div>
-    <span class="btn-fixed-lbl"><span lang-en>Project's Memory</span><span lang-fa>حافظه پروژه</span></span>
+    <span class="btn-fixed-lbl"><span lang-en>Project Management</span><span lang-fa>مدیریت پروژه</span></span>
   </button>
 
   <button class="automation-btn-fixed" id="automationBtnFixed" onclick="toggleAutomationDrawer()" aria-label="Automations" data-tip-en="Automations & Loops" data-tip-fa="اتوماسیون‌ها و حلقه‌ها">
@@ -449,6 +449,7 @@ body[data-theme="light"],
           <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="t-en">Notifications</span><span class="t-fa">اعلان‌ها</span>
         </button>
+        <div class="tabs-divider"></div>
         <button class="tab-btn" id="tabProviders" onclick="switchTab('providers')">
           <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
           <span class="t-en">Providers</span><span class="t-fa">تأمین‌کننده‌ها</span>
@@ -457,10 +458,15 @@ body[data-theme="light"],
           <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span class="t-en">Features</span><span class="t-fa">ویژگی‌ها</span>
         </button>
+        <button class="tab-btn" id="tabSkills" onclick="switchTab('skills')">
+          <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <span class="t-en">Skills</span><span class="t-fa">اسکیل‌ها</span>
+        </button>
         <button class="tab-btn" id="tabMcp" onclick="switchTab('mcp')">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M7 10v4M10 7h4M14 17h-4M17 14v-4"/></svg>
           <span class="t-en">MCP</span><span class="t-fa">سرورهای MCP</span>
         </button>
+        <div class="tabs-divider"></div>
         <button class="tab-btn" id="tabNetwork" onclick="switchTab('network')">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           <span class="t-en">Network</span><span class="t-fa">شبکه</span>
@@ -469,6 +475,13 @@ body[data-theme="light"],
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
           <span class="t-en">Platform</span><span class="t-fa">پلتفرم</span>
         </button>
+        <div class="tabs-bottom-group">
+          <div class="tabs-divider"></div>
+          <button class="tab-btn" id="tabUpdates" onclick="switchTab('updates')">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="t-en">Updates</span><span class="t-fa">بروزرسانی</span>
+          </button>
+        </div>
       </div>
       <div class="tab-content">
 
@@ -965,7 +978,7 @@ body[data-theme="light"],
             <label for="autoNamingModelSelect" style="display:inline-flex;align-items:center;font-size:0.78rem;font-weight:600;color:var(--text);user-select:none;cursor:default;">
               <span style="display:inline-flex;align-items:center;">Title Generator model<span class="feature-exclusive-badge title-generator-tip" data-tip-en="Select an AI model for automatically naming new sessions" data-tip-fa="مدلی را جهت نام‌گذاری اتومات سشن جدید انتخاب کنید" title="Select an AI model for automatically naming new sessions" aria-label="Help"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>:</span>
             </label>
-            <select id="autoNamingModelSelect" class="auto-select" onchange="onAutoNamingModelChange(this.value)" style="width:168px;max-width:168px;height:32px;font-size:0.78rem;padding-top:0.25rem;padding-bottom:0.25rem;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;" aria-label="Auto name session model">
+            <select id="autoNamingModelSelect" class="auto-select" onchange="onAutoNamingModelChange(this.value)" style="width:240px;max-width:100%;height:32px;font-size:0.78rem;padding-top:0.25rem;padding-bottom:0.25rem;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;" aria-label="Auto name session model">
               <option value="">Disable</option>
             </select>
           </div>
@@ -1057,7 +1070,7 @@ body[data-theme="light"],
                 <div>
                   <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
                     <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><path d="m8 11 2 2 4-4"/></svg>
-                    <span><span lang-en>Semantic Code Indexing (BM25)</span><span lang-fa>نمایه‌سازی و جستجوی معنایی کد (BM25)</span></span>
+                    <span><span lang-en>Code Indexing (BM25)</span><span lang-fa>ایندکس‌گذاری کد (BM25)</span></span>
                   </h4>
                   <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
                     <span lang-en>Instant 0-token BM25 indexing over project symbols, functions, types, and docstrings for pinpoint code discovery.</span>
@@ -1088,12 +1101,12 @@ body[data-theme="light"],
                 </label>
               </div>
 
-              <!-- Hybrid Vector Semantic Search -->
+              <!-- Semantic Search -->
               <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.2rem;padding-top:1.2rem;border-top:1px solid rgba(255,255,255,0.06);">
                 <div>
                   <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
                     <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-                    <span><span lang-en>Hybrid Vector Semantic Search</span><span lang-fa>جستجوی معنایی برداری ترکیبی</span></span>
+                    <span><span lang-en>Semantic Search</span><span lang-fa>جستجوی معنایی</span></span>
                   </h4>
                   <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
                     <span lang-en>QMD-style local vector embeddings fused with BM25 for conceptual code search.</span>
@@ -1127,6 +1140,37 @@ body[data-theme="light"],
           </div>
         </div>
 
+        <!-- SKILLS -->
+        <div class="tab-pane" id="paneSkills">
+          <div class="provider-section">
+            <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.35rem;">
+              <svg class="opt-icon" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span id="skillsTabTitle">Agent Skills</span>
+            </h3>
+            <p id="skillsTabDesc" style="font-size:.78rem;color:var(--text-dim);margin-bottom:.65rem;"></p>
+            <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem;padding:.45rem .65rem;border-radius:.55rem;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);font-size:.74rem;">
+              <span id="skillsDirLabel" style="color:var(--text-dim);"></span>
+              <code id="skillsDirPath" style="flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-main);"></code>
+              <button class="dir-btn" onclick="openSkillsFolder()" id="skillsOpenFolderBtn" style="padding:.24rem .55rem;font-size:.72rem;"></button>
+            </div>
+            <div class="prov-add-row" style="display:flex;gap:.5rem;flex-wrap:wrap;">
+              <button class="link-btn" onclick="openAddSkillModal()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span id="skillsAddBtnText">Add Skill</span>
+              </button>
+              <button class="link-btn" onclick="openSkillEditor(null)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span id="skillsNewBtnText">Create Skill</span>
+              </button>
+              <button class="dir-btn" onclick="loadSkillsList(true)" id="skillsRefreshBtn">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span id="skillsRefreshText">Refresh</span>
+              </button>
+            </div>
+          </div>
+          <div id="skillsList" class="skills-grid" style="margin-top:.75rem;"></div>
+        </div>
+
         <!-- MCP SERVERS -->
         <div class="tab-pane" id="paneMcp">
           <div class="provider-section">
@@ -1136,13 +1180,13 @@ body[data-theme="light"],
             </h3>
             <p style="font-size:.78rem;color:var(--text-dim);"><span lang-en>Connect external MCP tool servers. Supports stdio (local commands with custom arguments) and HTTP/SSE endpoints.</span><span lang-fa>اتصال به سرورهای تخصصی MCP جهت گسترش ابزارها. از ترنسپورت‌های stdio (دستورات محلی با آرگومان دلخواه) و HTTP/SSE پشتیبانی می‌کند.</span></p>
             <div class="prov-add-row" style="margin-top:.8rem;">
-              <button class="link-btn" onclick="addMcpServer()">
+              <button class="link-btn" onclick="openMcpModal(null)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
                 <span lang-en>Add MCP Server</span><span lang-fa>افزودن سرور MCP</span>
               </button>
             </div>
           </div>
-          <div id="mcpServerList" style="margin-top:.6rem;"></div>
+          <div id="mcpServerList" class="mcp-grid" style="margin-top:.75rem;"></div>
         </div>
 
         <!-- NETWORK -->
@@ -1209,6 +1253,43 @@ body[data-theme="light"],
           </div>
         </div>
 
+        <!-- UPDATES -->
+        <div class="tab-pane" id="paneUpdates">
+          <div class="card-box" style="margin-bottom:1rem;padding:1.1rem 1.25rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+              <div>
+                <h3 class="opt-title" style="font-weight:700;font-size:.92rem;margin-bottom:.25rem;display:flex;align-items:center;gap:.5rem;">
+                  <span><span lang-en>Current Version</span><span lang-fa>نسخه فعلی برنامه</span></span>
+                </h3>
+                <div style="font-size:.82rem;color:var(--text-dim);">
+                  Decia <code id="updateCurrentVerText" style="color:var(--accent);font-weight:700;">—</code>
+                </div>
+              </div>
+              <button type="button" class="link-btn" id="checkUpdatesBtn" onclick="openUpdateCheckModal()">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span><span lang-en>Check for Updates</span><span lang-fa>بررسی بروزرسانی</span></span>
+              </button>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.15rem;padding-top:1.05rem;border-top:1px solid rgba(255,255,255,0.06);">
+              <div>
+                <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.2rem;display:flex;align-items:center;gap:0.45rem;">
+                  <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span><span lang-en>Automatic Updates</span><span lang-fa>آپدیت خودکار</span></span>
+                </h4>
+                <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
+                  <span lang-en>Automatically checks for new releases on startup and downloads them in the background.</span>
+                  <span lang-fa>پس از بالا آمدن برنامه به صورت خودکار نسخه‌های جدید را بررسی و در پس‌زمینه دانلود می‌کند.</span>
+                </p>
+              </div>
+              <label style="display:flex;align-items:center;gap:.6rem;cursor:pointer;flex-shrink:0;">
+                <span class="switch"><input type="checkbox" id="autoUpdateToggle" onchange="onAutoUpdateToggleChange(this)"><span class="slider"></span></span>
+                <span style="font-size:.8rem;font-weight:600;color:var(--text-dim);"><span lang-en>Disabled</span><span lang-fa>غیرفعال</span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
       </div>
     </div>
   </div>
@@ -1235,7 +1316,12 @@ body[data-theme="light"],
     </div>
     <div style="padding:1rem;display:flex;flex-direction:column;gap:.7rem;">
       <div class="kv-inwrap">
-        <input id="kvInput" type="password" autocomplete="off" spellcheck="false" />
+        <div class="pw-wrap">
+          <input id="kvInput" type="password" autocomplete="off" spellcheck="false" />
+          <button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
       </div>
       <p class="hint" style="margin:0;"><span lang-en>Typed as a password (always hidden). Stored locally encrypted at rest — never shown again and never sent to third parties beyond the provider itself. Setting a new key replaces the old one.</span><span lang-fa>به‌صورت رمز وارد می‌شود (همیشه مخفی). محلی و رمزنگاری‌شده ذخیره می‌شود — دوباره نمایش داده نمی‌شود و به‌جز خود پروایدر به هیچ ثالثی نمی‌رود. کلید جدید جای کلید قبلی را می‌گیرد.</span></p>
       <div class="kv-actions">
@@ -1392,7 +1478,7 @@ body[data-theme="light"],
           <span lang-en>Copy</span><span lang-fa>کپی</span>
         </button>
         <button type="button" class="term-btn" onclick="clearTerminalLogs()" title="Clear terminal screen">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <svg class="anim-del-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="anim-del-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="anim-del-body" d="M19 8v12c0 1-1 2-2 2H7c-1 0-2-1-2-2V8"/><line class="anim-del-line" x1="10" y1="11" x2="10" y2="17"/><line class="anim-del-line" x1="14" y1="11" x2="14" y2="17"/></svg>
           <span lang-en>Clear</span><span lang-fa>پاکسازی</span>
         </button>
         <button type="button" class="term-btn" id="terminalMaxBtn" onclick="toggleTerminalMax()" title="Maximize / Restore">
@@ -1487,39 +1573,39 @@ body[data-theme="light"],
   </div>
 </div>
 
-<!-- Project's Memory Modal Window -->
+<!-- Project Management Modal Window -->
 <div class="terminal-modal-overlay" id="mindModalOverlay" onclick="if(shouldCloseBackdrop(event,this))closeMindDrawer()">
-  <div class="terminal-window" id="mindWindow" style="max-width:760px;height:min(620px,85vh);display:flex;flex-direction:column;">
+  <div class="terminal-window" id="mindWindow" style="max-width:740px;height:min(585px,84vh);display:flex;flex-direction:column;">
     <div class="terminal-head">
       <div class="terminal-title-group">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>
           <path d="m9 10 2 2 4-4"/>
         </svg>
-        <span class="terminal-title"><span lang-en>Project's Memory</span><span lang-fa>حافظه پروژه</span></span>
+        <span class="terminal-title"><span lang-en>Project Management</span><span lang-fa>مدیریت پروژه</span></span>
         <span class="term-badge-count" id="mindHeaderBadge">0</span>
         <span id="mindProjectLabel" style="font-size:0.75rem;color:var(--text-dim);font-weight:600;margin-left:4px;"></span>
       </div>
     </div>
 
-    <div class="mind-body" style="flex:1;overflow-y:auto;padding:1.1rem 1.3rem;display:flex;flex-direction:column;gap:1.3rem;">
+    <div class="mind-body" style="flex:1;overflow-y:auto;padding:0.85rem 1.05rem;display:flex;flex-direction:column;gap:0.85rem;">
       <!-- Section 1: Pending Suggestions -->
       <div class="mind-sec" id="mindPendingSection">
-        <div class="mind-sec-head" style="margin-bottom:0.7rem;">
+        <div class="mind-sec-head" style="margin-bottom:0.45rem;">
           <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:0.85rem;font-weight:700;color:var(--text);"><span lang-en>Pending Suggestions</span><span lang-fa>پیشنهادات در انتظار تأیید</span></span>
+            <span style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Pending Suggestions</span><span lang-fa>پیشنهادات در انتظار تأیید</span></span>
           </div>
-          <div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Rules proposed by the agent. Approve to commit them into project memory.</span><span lang-fa>قوانین پیشنهادی توسط ایجنت؛ با تأیید به حافظه دائم پروژه اضافه می‌شوند.</span></div>
+          <div style="font-size:0.7rem;color:var(--text-dim);margin-top:1px;"><span lang-en>Rules proposed by the agent. Approve to commit them into project memory.</span><span lang-fa>قوانین پیشنهادی توسط ایجنت؛ با تأیید به حافظه دائم پروژه اضافه می‌شوند.</span></div>
         </div>
         <div id="mindPendingList" class="mind-pending-container"></div>
       </div>
 
       <!-- Section 2: DECIA.md viewer & Working Notes editor -->
-      <div class="mind-sec" style="flex:1;display:flex;flex-direction:column;min-height:220px;">
-        <div class="mind-sec-head" style="margin-bottom:0.7rem;display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+      <div class="mind-sec" style="flex:1;display:flex;flex-direction:column;min-height:175px;">
+        <div class="mind-sec-head" style="margin-bottom:0.45rem;display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
           <div>
-            <span style="font-size:0.85rem;font-weight:700;color:var(--text);"><span lang-en>Active Project Memory (DECIA.md)</span><span lang-fa>محتوای فعال حافظه پروژه (DECIA.md)</span></span>
-            <div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Injected into every agent decision and expert prompt.</span><span lang-fa>در تمام پیام‌ها و تصمیم‌گیری‌های این پروژه به عنوان قوانین معتبر تزریق می‌شود.</span></div>
+            <span style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Active Project Memory (DECIA.md)</span><span lang-fa>محتوای فعال حافظه پروژه (DECIA.md)</span></span>
+            <div style="font-size:0.7rem;color:var(--text-dim);margin-top:1px;"><span lang-en>Injected into every agent decision and expert prompt.</span><span lang-fa>در تمام پیام‌ها و تصمیم‌گیری‌های این پروژه به عنوان قوانین معتبر تزریق می‌شود.</span></div>
           </div>
           <div style="display:flex;align-items:center;gap:0.4rem;flex-shrink:0;">
             <button type="button" id="mindNotesEditBtn" class="mind-btn-action edit" onclick="enterMindNotesEditMode()">
@@ -1534,28 +1620,67 @@ body[data-theme="light"],
             </button>
           </div>
         </div>
-        <div style="flex:1;position:relative;display:flex;min-height:160px;">
+        <div style="flex:1;position:relative;display:flex;min-height:140px;">
           <textarea id="mindDeciaViewer" readonly class="mind-decia-viewer" placeholder="(DECIA.md is empty)" onkeydown="onMindViewerKeyDown(event)" oninput="onMindViewerInput()"></textarea>
         </div>
       </div>
 
-      <!-- Section 3: Project Memory Settings (Dreaming & Approval Gate) -->
-      <div class="mind-sec" style="margin-top:0.2rem;">
-        <div class="mind-setting-row">
-          <div>
-            <div style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Background Dreaming</span><span lang-fa>رویاپردازی پس‌زمینه (Dreaming)</span></div>
-            <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Runs only when idle (30m cooldown) to prune stale notes and add concise insights.</span><span lang-fa>فقط در زمان بیکاری (با محدودیت ۳۰ دقیقه) یادداشت‌های کهنه را هرس و نکات کوتاه جدید را بررسی می‌کند.</span></div>
+      <!-- Section 3: Compact 3-Card Project Settings Grid -->
+      <div class="mind-sec mind-settings-grid">
+        <div class="mind-setting-card">
+          <div class="mind-setting-card-head">
+            <span class="mind-setting-card-title" style="display:inline-flex;align-items:center;gap:0.35rem;">
+              <span class="subtask-spinner" id="mindDreamSpinner" style="display:none;flex-shrink:0;" aria-hidden="true"></span>
+              <span><span lang-en>Background Dreaming</span><span lang-fa>رویاپردازی پس‌زمینه</span></span>
+            </span>
+            <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindDreamingToggle" onchange="saveMindModalSettings()"><span class="slider"></span></label>
           </div>
-          <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindDreamingToggle" onchange="saveMindModalSettings()"><span class="slider"></span></label>
+          <div class="mind-setting-card-desc"><span lang-en>Prunes stale notes &amp; adds concise insights when idle (30m cooldown).</span><span lang-fa>در زمان بیکاری (محدودیت ۳۰ دقیقه) یادداشت‌های کهنه را هرس و نکات جدید را بررسی می‌کند.</span></div>
         </div>
-        <div class="mind-setting-row" style="margin-top:0.65rem;padding-top:0.65rem;border-top:1px solid rgba(255,255,255,0.06);">
-          <div>
-            <div style="font-size:0.82rem;font-weight:700;color:var(--text);"><span lang-en>Require approval for suggestions rules</span><span lang-fa>نیاز به تایید برای پیشنهادات قوانین</span></div>
-            <div style="font-size:0.71rem;color:var(--text-dim);margin-top:2px;"><span lang-en>Shows a notification and waits for approval before committing rules added in sessions or Dreaming.</span><span lang-fa>پیش از ثبت هر قانون جدید (در سشن یا Dreaming) نوتیف نمایش داده و منتظر تایید شما می‌ماند.</span></div>
+
+        <div class="mind-setting-card">
+          <div class="mind-setting-card-head">
+            <span class="mind-setting-card-title"><span lang-en>Require Rule Approval</span><span lang-fa>تأیید قوانین پیشنهادی</span></span>
+            <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindRequireApprovalToggle" checked onchange="saveMindModalSettings()"><span class="slider"></span></label>
           </div>
-          <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindRequireApprovalToggle" checked onchange="saveMindModalSettings()"><span class="slider"></span></label>
+          <div class="mind-setting-card-desc"><span lang-en>Notifies &amp; waits for approval before committing new project rules.</span><span lang-fa>پیش از ثبت هر قانون جدید نوتیف نمایش داده و منتظر تأیید شما می‌ماند.</span></div>
+        </div>
+
+        <div class="mind-setting-card" id="mindForceSemanticCard">
+          <div class="mind-setting-card-head">
+            <span class="mind-setting-card-title"><span lang-en>Force Semantic Search</span><span lang-fa>اجبار جستجوی معنایی</span></span>
+            <label class="switch" style="flex-shrink:0;"><input type="checkbox" id="mindForceSemanticToggle" onchange="onMindForceSemanticChange(this)"><span class="slider"></span></label>
+          </div>
+          <div class="mind-setting-card-desc"><span lang-en>Uses Semantic Search for this project regardless of project size limits.</span><span lang-fa>استفاده حداکثری از جستجوی معنایی برای این پروژه بدون محدودیت حجم پروژه.</span></div>
+          <div class="mind-setting-card-hint" id="mindForceSemanticHint" style="display:none;"><span lang-en>Enable Semantic Search in Settings → Features first.</span><span lang-fa>ابتدا Semantic Search را در تنظیمات ← Features فعال کنید.</span></div>
         </div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Force Semantic Search Warning Confirmation Modal -->
+<div class="terminal-modal-overlay" id="forceSemanticWarnOverlay" style="z-index:10050;" onclick="if(shouldCloseBackdrop(event,this))closeForceSemanticWarn(false)">
+  <div class="terminal-window" style="max-width:440px;height:auto;padding:1.15rem 1.25rem;display:flex;flex-direction:column;gap:0.85rem;" onclick="event.stopPropagation()">
+    <div style="display:flex;align-items:center;gap:0.55rem;">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      <span style="font-size:0.92rem;font-weight:700;color:var(--text);"><span lang-en>Force Semantic Search Warning</span><span lang-fa>هشدار فعال‌سازی اجباری جستجوی معنایی</span></span>
+    </div>
+    <p id="forceSemanticWarnBody" style="margin:0;font-size:0.8rem;line-height:1.55;color:var(--text-dim);">
+      <span lang-en>This option is designed to reduce costs for large projects. This project does not currently meet the automatic Semantic Search conditions, and enabling it may slightly increase token usage.</span>
+      <span lang-fa>این گزینه جهت کاهش هزینه‌ها برای پروژه‌های سنگین است؛ اما این پروژه شرایط استفاده خودکار از جستجوی معنایی را ندارد و با فعال‌سازی آن احتمال افزایش جزئی مصرف توکن وجود دارد.</span>
+    </p>
+    <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.55rem;margin-top:0.2rem;">
+      <button type="button" class="mind-btn-action edit" id="forceSemanticCancelBtn" onclick="closeForceSemanticWarn(false)" style="padding:0.42rem 0.9rem;font-size:0.78rem;">
+        <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+      </button>
+      <button type="button" class="mind-btn-action approve" id="forceSemanticConfirmBtn" onclick="closeForceSemanticWarn(true)" disabled style="padding:0.42rem 0.95rem;font-size:0.78rem;">
+        <span lang-en>Confirm (5s)</span><span lang-fa>تأیید (5s)</span>
+      </button>
     </div>
   </div>
 </div>
@@ -1570,6 +1695,137 @@ body[data-theme="light"],
     <div class="att-ref-actions">
       <button type="button" class="att-ref-btn cancel" id="attRefCancelBtn" onclick="closeAttRefModal()">Cancel</button>
       <button type="button" class="att-ref-btn confirm" id="attRefConfirmBtn" onclick="saveAttRefModal()">Add</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Skill Modal (ZIP / Folder Drop) -->
+<div class="skill-modal-overlay" id="addSkillModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeAddSkillModal()">
+  <div class="skill-modal-box" onclick="event.stopPropagation()">
+    <div class="skill-modal-head">
+      <h4 id="addSkillModalTitle">Add Skill</h4>
+    </div>
+    <div id="addSkillDropzone" class="skill-dropzone" onclick="document.getElementById('addSkillZipInput').click()">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:.75;margin-bottom:.35rem;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <div id="addSkillDropHint" style="font-size:.8rem;color:var(--text);margin-bottom:.5rem;"></div>
+      <button type="button" class="dir-btn" id="addSkillPickZipBtn" onclick="event.stopPropagation();document.getElementById('addSkillZipInput').click()"></button>
+      <input type="file" id="addSkillZipInput" accept=".zip" style="display:none;" onchange="handleAddSkillZipPicked(this)" />
+    </div>
+    <div id="addSkillPwBox" style="display:none;margin-top:.75rem;">
+      <p id="addSkillPwHint" style="font-size:.77rem;color:var(--text-dim);margin-bottom:.4rem;"></p>
+      <div class="field" style="margin-top:0;">
+        <label id="addSkillPwLabel"></label>
+        <div class="pw-wrap">
+          <input type="password" id="addSkillPwInput" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();retryAddSkillWithPassword();}" />
+          <button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="skill-modal-foot">
+        <button type="button" class="dir-btn" onclick="closeAddSkillModal()" id="addSkillPwCancelBtn"></button>
+        <button type="button" class="btn-primary" onclick="retryAddSkillWithPassword()" id="addSkillPwUnlockBtn" style="padding:.4rem .85rem;border-radius:.45rem;font-size:.78rem;"></button>
+      </div>
+    </div>
+    <div id="addSkillStatusMsg" style="font-size:.76rem;color:#ef4444;margin-top:.5rem;display:none;"></div>
+  </div>
+</div>
+
+<!-- Create / Edit Skill Modal -->
+<div class="skill-modal-overlay" id="createSkillModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeSkillEditor()">
+  <div class="skill-modal-box" style="max-width:620px;" onclick="event.stopPropagation()">
+    <div class="skill-modal-head">
+      <h4 id="createSkillModalTitle">Create Skill</h4>
+    </div>
+    <input type="hidden" id="skillEditId" value="" />
+    <div class="field" style="margin-top:0;">
+      <label><span id="skillNameLbl"></span><span class="req-star">*</span></label>
+      <input type="text" id="skillEditName" maxlength="64" placeholder="e.g. code-reviewer" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label id="skillDescLbl"></label>
+      <input type="text" id="skillEditDesc" maxlength="180" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label id="skillBodyLbl"></label>
+      <textarea id="skillEditBody" rows="7" maxlength="8000" style="font-family:var(--font-mono,monospace);font-size:.76rem;"></textarea>
+    </div>
+    <div class="field">
+      <label id="skillAttachLbl"></label>
+      <div id="skillAttachDropzone" class="skill-dropzone" style="padding:.65rem .75rem;" onclick="document.getElementById('skillAttachInput').click()">
+        <span id="skillAttachHint" style="font-size:.76rem;color:var(--text-dim);"></span>
+        <input type="file" id="skillAttachInput" multiple accept=".md,.txt,.py,.js,.ts,.sh,.json,.yaml,.yml,.toml,.csv,.sql,.html,.css,.xml,.ini,.conf,.ps1,.bat" style="display:none;" onchange="handleSkillFilesPicked(this)" />
+      </div>
+      <div id="skillAttachedFilesList"></div>
+    </div>
+    <div id="createSkillErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
+    <div class="skill-modal-foot">
+      <button type="button" class="dir-btn" onclick="closeSkillEditor()" id="skillCancelBtn"></button>
+      <button type="button" class="btn-primary" onclick="saveSkillFromEditor()" id="skillSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Add / Edit MCP Server Modal -->
+<div class="skill-modal-overlay" id="mcpModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeMcpModal()">
+  <div class="skill-modal-box" style="max-width:500px;" onclick="event.stopPropagation()">
+    <div class="skill-modal-head">
+      <h4 id="mcpModalTitle">Add MCP Server</h4>
+    </div>
+    <div class="skill-modal-body">
+      <div class="field" style="margin-top:0;">
+        <label for="mcpModalNameInput"><span id="mcpModalNameLbl">MCP Name</span> <span class="skill-req-star">*</span></label>
+        <input id="mcpModalNameInput" type="text" maxlength="64" placeholder="e.g. SQLite, Filesystem, GitHub" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label id="mcpModalTransportLbl">Transport</label>
+        <div class="decia-select-wrap" id="mcpModalTransWrap">
+          <input type="hidden" id="mcpModalTransportVal" value="stdio" />
+          <button type="button" class="decia-select-btn" id="mcpModalTransBtn" onclick="toggleMcpModalTransMenu(event)" style="height:36px;">
+            <span class="decia-select-label" id="mcpModalTransLabel">stdio (Local CLI command)</span>
+            <svg class="decia-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="decia-select-menu" id="mcpModalTransPop">
+            <button type="button" class="decia-select-opt selected" data-val="stdio" onclick="selectMcpModalTransport(event, 'stdio')">
+              <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span class="decia-select-opt-text">stdio (Local CLI command)</span>
+            </button>
+            <button type="button" class="decia-select-opt" data-val="sse" onclick="selectMcpModalTransport(event, 'sse')">
+              <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span class="decia-select-opt-text">Streamable HTTP / SSE (Remote endpoint)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div id="mcpModalStdioFields">
+        <div class="field">
+          <label for="mcpModalCmdInput"><span id="mcpModalCmdLbl">Command</span> <span class="skill-req-star">*</span></label>
+          <input id="mcpModalCmdInput" type="text" maxlength="200" placeholder="e.g. npx, uvx, python3, node" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="mcpModalArgsInput" id="mcpModalArgsLbl">Arguments (optional)</label>
+          <input id="mcpModalArgsInput" type="text" maxlength="500" placeholder="-y @modelcontextprotocol/server-filesystem /path" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+        </div>
+      </div>
+      <div id="mcpModalSseFields" style="display:none;">
+        <div class="field">
+          <label for="mcpModalUrlInput"><span id="mcpModalUrlLbl">Server URL</span> <span class="skill-req-star">*</span></label>
+          <input id="mcpModalUrlInput" type="text" maxlength="500" placeholder="https://mcp-server.example.com or http://localhost:8000/sse" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-top:.85rem;padding-top:.7rem;border-top:1px solid rgba(255,255,255,0.06);flex-wrap:wrap;">
+        <button type="button" class="link-btn" id="mcpModalProbeBtn" onclick="probeMcpInModal()" style="font-size:.76rem;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+          <span lang-en>Probe Server</span><span lang-fa>بررسی اتصال (Probe)</span>
+        </button>
+        <div id="mcpModalProbeStatus" style="font-size:.75rem;color:var(--text-dim);"></div>
+      </div>
+      <div id="mcpModalToolsArea" style="margin-top:.5rem;display:none;background:rgba(0,0,0,0.22);padding:.55rem .75rem;border-radius:.5rem;font-size:.74rem;border:1px solid rgba(255,255,255,0.06);"></div>
+    </div>
+    <div id="mcpModalErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
+    <div class="skill-modal-foot">
+      <button type="button" class="dir-btn" onclick="closeMcpModal()" id="mcpModalCancelBtn"></button>
+      <button type="button" class="btn-primary" onclick="saveMcpFromModal()" id="mcpModalSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
     </div>
   </div>
 </div>
@@ -1721,7 +1977,7 @@ body[data-theme="light"],
   <div class="panel" style="max-width:420px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
     <div class="panel-title">
       <div style="display:flex;align-items:center;gap:0.45rem;">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ef4444" stroke-width="2" style="flex-shrink:0;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        <svg class="anim-del-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><g class="anim-del-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="anim-del-body" d="M19 8v12c0 1-1 2-2 2H7c-1 0-2-1-2-2V8"/><line class="anim-del-line" x1="10" y1="11" x2="10" y2="17"/><line class="anim-del-line" x1="14" y1="11" x2="14" y2="17"/></svg>
         <h3 style="font-size:0.92rem;margin:0;color:#fca5a5;"><span lang-en>Permanently Delete Archives</span><span lang-fa>حذف دائم تمامی آرشیوها</span></h3>
       </div>
     </div>
@@ -1781,6 +2037,74 @@ body[data-theme="light"],
   <div class="semantic-dl-bar-wrap">
     <div class="semantic-dl-bar" id="semanticDlBar" style="width:0%;"></div>
   </div>
+  </div>
+
+  <!-- ==== Update Download Progress Toast ==== -->
+  <div class="semantic-dl-toast" id="updateDownloadToast" style="display:none;">
+    <div class="semantic-dl-row">
+      <span class="semantic-dl-label" id="updateDlLabel">
+        <span lang-en>Downloading update</span><span lang-fa>در حال دانلود آپدیت</span>
+      </span>
+      <span class="semantic-dl-pct" id="updateDlPct">0%</span>
+      <span class="semantic-dl-bytes" id="updateDlBytes"></span>
+      <button type="button" class="semantic-dl-btn pause" id="updateDlPauseBtn" onclick="togglePauseUpdateDownload()">
+        <svg id="updateDlPauseIcon" viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        <span id="updateDlPauseText"><span lang-en>Pause</span><span lang-fa>توقف</span></span>
+      </button>
+      <button type="button" class="semantic-dl-btn cancel" onclick="cancelUpdateDownload()">
+        <span lang-en>Cancel</span><span lang-fa>لغو</span>
+      </button>
+    </div>
+    <div class="semantic-dl-bar-wrap">
+      <div class="semantic-dl-bar" id="updateDlBar" style="width:0%;"></div>
+    </div>
+  </div>
+
+  <!-- ==== Persistent Update Ready-to-Restart Toast ==== -->
+  <div class="conn-retry-toast" id="updateRestartToast" style="display:none;border-color:color-mix(in srgb,var(--accent) 45%,transparent);">
+    <span class="conn-retry-dot" style="background:var(--accent);"></span>
+    <span class="conn-retry-msg" id="updateRestartMsg">
+      <span lang-en>Update downloaded. Restart to install.</span><span lang-fa>دانلود آپدیت تمام شد؛ برای نصب ریستارت کنید.</span>
+    </span>
+    <button type="button" class="conn-retry-btn retry" onclick="restartToInstallUpdate()">
+      <span lang-en>Restart</span><span lang-fa>ریستارت</span>
+    </button>
+  </div>
+</div>
+
+<!-- ==== Update Check Modal (No extra buttons; ONLY Download when available) ==== -->
+<div class="modal-overlay" id="updateCheckModal" style="z-index:100004;" onclick="if(shouldCloseBackdrop(event, this))closeUpdateCheckModal()">
+  <div class="panel" style="max-width:420px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);flex-shrink:0;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <h3 style="font-size:0.92rem;margin:0;"><span lang-en>Updates</span><span lang-fa>بروزرسانی</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;display:flex;flex-direction:column;gap:0.85rem;">
+      <div id="updateCheckStatusText" style="font-size:0.83rem;color:var(--text);line-height:1.55;display:flex;align-items:center;gap:0.5rem;"></div>
+      <div id="updateCheckMetaText" style="font-size:0.76rem;color:var(--text-dim);display:none;"></div>
+      <div id="updateCheckDownloadWrap" style="display:none;justify-content:flex-end;border-top:1px solid var(--border);padding-top:0.75rem;">
+        <button type="button" class="btn-prompt-submit" id="updateCheckDownloadBtn" onclick="startUpdateDownloadFromModal()">
+          <span lang-en>Download</span><span lang-fa>دانلود</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==== One-Time Post-Update What's New Modal (No buttons) ==== -->
+<div class="modal-overlay" id="whatsNewModal" style="z-index:100005;" onclick="if(shouldCloseBackdrop(event, this))closeWhatsNewModal()">
+  <div class="panel" style="max-width:460px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);flex-shrink:0;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <h3 id="whatsNewTitle" style="font-size:0.92rem;margin:0;"><span lang-en>What's New in Decia</span><span lang-fa>تغییرات نسخه جدید Decia</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;max-height:60vh;overflow-y:auto;">
+      <div id="whatsNewBody" style="font-size:0.82rem;color:var(--text);line-height:1.6;white-space:pre-wrap;"></div>
+    </div>
   </div>
 </div>
 </body>

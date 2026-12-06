@@ -395,12 +395,18 @@ pub fn cmd_error_fallback(lang: Lang, cmd: &str, tail: &str, root_cause: &str) -
 }
 
 pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
+    let clipped = out_trimmed.chars().count() > 1200;
+    let preview: String = if clipped {
+        out_trimmed.chars().take(1200).collect()
+    } else {
+        out_trimmed.to_string()
+    };
     match lang {
         Lang::Fa => {
             if out_trimmed.is_empty() {
                 format!("دستور `{}` با موفقیت اجرا شد و خروجی خالی بود.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("دستور `{}` اجرا شد:\n```text\n{}\n... [خلاصه شد]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("دستور `{}` اجرا شد:\n```text\n{}\n... [خلاصه شد]\n```", cmd, preview)
             } else {
                 format!("دستور `{}` اجرا شد:\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -408,8 +414,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::Zh => {
             if out_trimmed.is_empty() {
                 format!("命令 `{}` 已成功执行，无输出内容。", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("命令 `{}` 输出：\n```text\n{}\n... [已截断]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("命令 `{}` 输出：\n```text\n{}\n... [已截断]\n```", cmd, preview)
             } else {
                 format!("命令 `{}` 输出：\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -417,8 +423,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::Es => {
             if out_trimmed.is_empty() {
                 format!("El comando `{}` finalizó correctamente sin salida.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("Salida de `{}`:\n```text\n{}\n... [truncado]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("Salida de `{}`:\n```text\n{}\n... [truncado]\n```", cmd, preview)
             } else {
                 format!("Salida de `{}`:\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -426,8 +432,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::De => {
             if out_trimmed.is_empty() {
                 format!("Befehl `{}` wurde ohne Ausgabe erfolgreich ausgeführt.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("Ausgabe von `{}`:\n```text\n{}\n... [gekürzt]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("Ausgabe von `{}`:\n```text\n{}\n... [gekürzt]\n```", cmd, preview)
             } else {
                 format!("Ausgabe von `{}`:\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -435,8 +441,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::Fr => {
             if out_trimmed.is_empty() {
                 format!("La commande `{}` s'est terminée sans sortie.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("Sortie de `{}` :\n```text\n{}\n... [tronqué]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("Sortie de `{}` :\n```text\n{}\n... [tronqué]\n```", cmd, preview)
             } else {
                 format!("Sortie de `{}` :\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -444,8 +450,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::Ru => {
             if out_trimmed.is_empty() {
                 format!("Команда `{}` успешно выполнена без вывода.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("Вывод `{}`:\n```text\n{}\n... [сокращено]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("Вывод `{}`:\n```text\n{}\n... [сокращено]\n```", cmd, preview)
             } else {
                 format!("Вывод `{}`:\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -453,8 +459,8 @@ pub fn cmd_output_fallback(lang: Lang, cmd: &str, out_trimmed: &str) -> String {
         Lang::En => {
             if out_trimmed.is_empty() {
                 format!("Command `{}` completed successfully with no output.", cmd)
-            } else if out_trimmed.len() > 1200 {
-                format!("Command `{}` output:\n```text\n{}\n... [truncated]\n```", cmd, &out_trimmed[..1200])
+            } else if clipped {
+                format!("Command `{}` output:\n```text\n{}\n... [truncated]\n```", cmd, preview)
             } else {
                 format!("Command `{}` output:\n```text\n{}\n```", cmd, out_trimmed)
             }
@@ -694,7 +700,7 @@ pub const UI_DICT: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
     ("Retry", "تلاش مجدد", "重试", "Reintentar", "Erneut versuchen", "Réessayer", "Повторить"),
     ("Cancel", "انصراف", "取消", "Cancelar", "Abbrechen", "Annuler", "Отмена"),
     ("Sessions", "سشن‌ها", "会话", "Sesiones", "Sitzungen", "Sessions", "Сессии"),
-    ("Project's Memory", "حافظه پروژه", "项目记忆", "Memoria del proyecto", "Projektspeicher", "Mémoire du projet", "Память проекта"),
+    ("Project Management", "مدیریت پروژه", "项目管理", "Gestión de proyectos", "Projektverwaltung", "Gestion de projet", "Управление проектом"),
     ("Automations", "اتوماسیون‌ها", "自动化", "Automatizaciones", "Automatisierungen", "Automatisations", "Автоматизации"),
     ("Terminal", "ترمینال", "终端", "Terminal", "Terminal", "Terminal", "Терминал"),
     ("+ New", "+ جدید", "+ 新建", "+ Nuevo", "+ Neu", "+ Nouveau", "+ Новый"),
@@ -794,17 +800,40 @@ pub const UI_DICT: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
     ("Allow the agent to fetch and inspect the full text content of specific webpages and URLs found during search.", "به ایجنت اجازه می‌دهد متن کامل صفحات وب و آدرس‌های یافت‌شده در جستجو را بخواند و بررسی کند.", "允许智能体抓取并检查搜索到的特定网页和 URL 的完整文本内容。", "Permite al agente obtener e inspeccionar el texto completo de páginas web y URLs.", "Erlaubt dem Agenten, den vollständigen Textinhalt gefundener Webseiten abzurufen.", "Autorise l'agent à récupérer et lire le texte complet de pages Web et d'URL.", "Позволяет агенту загружать и изучать полный текст найденных веб-страниц."),
     ("Browser Automation", "اتوماسیون مرورگر", "浏览器自动化", "Automatización del navegador", "Browser-Automatisierung", "Automatisation du navigateur", "Автоматизация браузера"),
     ("Enables the in-app interactive Browser tab and tools. Allows the agent to open sites, click, type, scroll, and bypass bot detection with ultra-low token consumption.", "تب مرورگر تعاملی داخلی و ابزارهای آن را فعال می‌کند؛ ایجنت می‌تواند سایت باز کند، کلیک کند، تایپ و اسکرول کند.", "启用应用内交互式浏览器标签页和工具，允许智能体打开网站、点击、输入、滚动并极低 Token 消耗。", "Activa la pestaña y herramientas del navegador integrado para abrir sitios, hacer clic, escribir y desplazarse.", "Aktiviert den integrierten Browser-Tab, damit der Agent Seiten öffnen, klicken, tippen und scrollen kann.", "Active l'onglet Navigateur intégré permettant d'ouvrir des sites, cliquer, saisir et défiler.", "Включает вкладку встроенного браузера и инструменты: открытие сайтов, клики, ввод и прокрутка."),
-    ("Semantic Code Indexing (BM25)", "ایندکس‌گذاری معنایی کد (BM25)", "语义代码索引 (BM25)", "Indexación semántica de código (BM25)", "Semantische Code-Indexierung (BM25)", "Indexation sémantique du code (BM25)", "Семантическая индексация кода (BM25)"),
+    ("Code Indexing (BM25)", "ایندکس‌گذاری کد (BM25)", "代码索引 (BM25)", "Indexación de código (BM25)", "Code-Indexierung (BM25)", "Indexation du code (BM25)", "Индексация кода (BM25)"),
     ("Instant 0-token BM25 indexing over project symbols, functions, types, and docstrings for pinpoint code discovery.", "ایندکس‌گذاری فوری با الگوریتم BM25 و مصرف ۰ توکن روی توابع، کلاس‌ها و تایپ‌های پروژه برای یافتن دقیق کد.", "基于 BM25 的即时 0-Token 索引，覆盖项目符号、函数、类型与文档字符串。", "Indexación BM25 instantánea con 0 tokens sobre símbolos, funciones y tipos del proyecto.", "Sofortige 0-Token-BM25-Indexierung über Symbole, Funktionen und Typen für präzise Codesuche.", "Indexation BM25 instantanée à 0 jeton sur les symboles, fonctions et types du projet.", "Мгновенная индексация BM25 без затрат токенов по символам, функциям и типам проекта."),
     ("Structural Symbol Search", "جستجوی ساختاری نمادها", "结构化符号搜索", "Búsqueda estructural de símbolos", "Strukturelle Symbolsuche", "Recherche structurelle de symboles", "Структурный поиск символов"),
     ("Scans functions, structs, classes, and definitions across project files with 0 token cost alongside BM25.", "اسکن توابع، ساختارها، کلاس‌ها و تعاریف در فایل‌های پروژه با هزینه ۰ توکن در کنار BM25.", "与 BM25 协同扫描项目文件中的函数、结构体、类和定义，0 Token 消耗。", "Escanea funciones, estructuras y clases en el proyecto sin costo de tokens junto con BM25.", "Scannt Funktionen, Structs und Klassen projektweit ohne Token-Kosten zusammen mit BM25.", "Analyse les fonctions, structures et classes du projet à coût nul avec BM25.", "Сканирует функции, структуры и классы по всему проекту с нулевым расходом токенов."),
-    ("Hybrid Vector Semantic Search", "جستجوی معنایی برداری هیبریدی", "混合向量语义搜索", "Búsqueda semántica vectorial híbrida", "Hybride Vektor-Semantiksuche", "Recherche sémantique vectorielle hybride", "Гибридный векторный семантический поиск"),
+    ("Semantic Search", "جستجوی معنایی", "语义搜索", "Búsqueda semántica", "Semantische Suche", "Recherche sémantique", "Семантический поиск"),
     ("QMD-style local vector embeddings fused with BM25 for conceptual code search.", "بردارهای معنایی محلی به سبک QMD ترکیب‌شده با BM25 برای جستجوی مفهومی کد.", "类 QMD 本地向量嵌入与 BM25 融合，实现概念级代码搜索。", "Embeddings vectoriales locales combinados con BM25 para búsqueda conceptual de código.", "Lokale Vektor-Embeddings kombiniert mit BM25 für konzeptionelle Codesuche.", "Embeddings vectoriels locaux fusionnés avec BM25 pour une recherche conceptuelle.", "Локальные векторные эмбеддинги в сочетании с BM25 для концептуального поиска кода."),
     ("Agentic Auto-Healing", "خودترمیمی هوشمند ایجنت", "智能体自愈", "Autocuración agéntica", "Agentische Selbstheilung", "Auto-réparation agentique", "Автовосстановление агента"),
     ("Automatically runs compiler & test checks (cargo, npm, pytest) after code edits, iteratively fixing errors until clean.", "پس از ویرایش کد به طور خودکار کامپایلر و تست‌ها (cargo, npm, pytest) را اجرا کرده و خطاها را رفع می‌کند.", "代码修改后自动运行编译与测试检查（cargo、npm、pytest），迭代修复直至通过。", "Ejecuta compilador y pruebas tras editar código y corrige errores iterativamente.", "Führt nach Code-Änderungen automatisch Compiler- und Testprüfungen aus und behebt Fehler.", "Exécute automatiquement compilation et tests après édition et corrige les erreurs.", "Автоматически запускает компилятор и тесты после правок и исправляет ошибки."),
     ("Model Context Protocol (MCP)", "پروتکل زمینه مدل (MCP)", "模型上下文协议 (MCP)", "Protocolo de Contexto de Modelo (MCP)", "Model Context Protocol (MCP)", "Model Context Protocol (MCP)", "Протокол контекста модели (MCP)"),
     ("Connect external MCP tool servers. Supports stdio (local commands with custom arguments) and HTTP/SSE endpoints.", "اتصال به سرورهای ابزار خارجی MCP. پشتیبانی از stdio و آدرس‌های HTTP/SSE.", "连接外部 MCP 工具服务器，支持 stdio 和 HTTP/SSE 端点。", "Conecta servidores de herramientas MCP externos mediante stdio o HTTP/SSE.", "Externe MCP-Tool-Server verbinden (stdio und HTTP/SSE unterstützt).", "Connectez des serveurs MCP externes via stdio ou HTTP/SSE.", "Подключайте внешние серверы инструментов MCP (stdio и HTTP/SSE)."),
     ("Add MCP Server", "افزودن سرور MCP", "添加 MCP 服务器", "Añadir servidor MCP", "MCP-Server hinzufügen", "Ajouter un serveur MCP", "Добавить MCP-сервер"),
+    ("Edit MCP Server", "ویرایش سرور MCP", "编辑 MCP 服务器", "Editar servidor MCP", "MCP-Server bearbeiten", "Modifier le serveur MCP", "Редактировать MCP-сервер"),
+    ("MCP Name", "نام سرور MCP", "MCP 名称", "Nombre MCP", "MCP-Name", "Nom MCP", "Имя MCP"),
+    ("Transport", "نوع ترنسپورت", "传输方式", "Transporte", "Transport", "Transport", "Транспорт"),
+    ("Command", "دستور اجرایی (Command)", "命令", "Comando", "Befehl", "Commande", "Команда"),
+    ("Arguments (optional)", "آرگومان‌ها (اختیاری)", "参数（可选）", "Argumentos (opcional)", "Argumente (optional)", "Arguments (optionnel)", "Аргументы (необязательно)"),
+    ("Server URL", "آدرس URL سرور", "服务器 URL", "URL del servidor", "Server-URL", "URL du serveur", "URL сервера"),
+    ("Save MCP Server", "ذخیره سرور MCP", "保存 MCP 服务器", "Guardar servidor MCP", "MCP-Server speichern", "Enregistrer le serveur MCP", "Сохранить MCP-сервер"),
+    ("MCP name is required", "نام سرور MCP الزامی است", "MCP 名称不能为空", "El nombre MCP es obligatorio", "MCP-Name ist erforderlich", "Le nom MCP est requis", "Укажите имя MCP"),
+    ("Command is required for stdio", "برای حالت stdio وارد کردن دستور اجرایی الزامی است", "stdio 模式必须填写命令", "El comando es obligatorio para stdio", "Für stdio ist ein Befehl erforderlich", "La commande est requise pour stdio", "Для stdio требуется команда"),
+    ("Server URL is required for HTTP/SSE", "برای حالت HTTP/SSE وارد کردن آدرس URL سرور الزامی است", "HTTP/SSE 模式必须填写服务器 URL", "La URL del servidor es obligatoria para HTTP/SSE", "Für HTTP/SSE ist eine Server-URL erforderlich", "L'URL du serveur est requise pour HTTP/SSE", "Для HTTP/SSE требуется URL сервера"),
+    ("MCP server saved", "سرور MCP ذخیره شد", "MCP 服务器已保存", "Servidor MCP guardado", "MCP-Server gespeichert", "Serveur MCP enregistré", "MCP-сервер сохранён"),
+    ("Checking for updates...", "در حال بررسی بروزرسانی...", "正在检查更新...", "Buscando actualizaciones...", "Suche nach Updates...", "Recherche de mises à jour...", "Проверка обновлений..."),
+    ("Decia is up to date", "برنامه در حال حاضر به‌روز است", "Decia 已是最新版本", "Decia está actualizado", "Decia ist auf dem neuesten Stand", "Decia est à jour", "Decia уже обновлена"),
+    ("New version available", "نسخه جدید آماده است", "有新版本可用", "Nueva versión disponible", "Neue Version verfügbar", "Nouvelle version disponible", "Доступна новая версия"),
+    ("Check failed. Please try again later.", "بررسی با خطا مواجه شد. لطفاً کمی بعد مجدد تلاش کنید.", "检查失败，请稍后重试。", "La comprobación falló. Inténtalo más tarde.", "Prüfung fehlgeschlagen. Bitte später erneut versuchen.", "Échec de la vérification. Veuillez réessayer plus tard.", "Ошибка проверки. Попробуйте позже."),
+    ("Download", "دانلود", "下载", "Descargar", "Herunterladen", "Télécharger", "Скачать"),
+    ("Downloading update", "در حال دانلود آپدیت", "正在下载更新", "Descargando actualización", "Update wird heruntergeladen", "Téléchargement de la mise à jour", "Загрузка обновления"),
+    ("Update paused", "دانلود آپدیت متوقف شد", "更新已暂停", "Actualización en pausa", "Update pausiert", "Mise à jour en pause", "Обновление приостановлено"),
+    ("Update downloaded. Restart to install.", "دانلود آپدیت تمام شد؛ برای نصب ریستارت کنید.", "更新已下载完成，请重启以安装。", "Actualización descargada. Reinicia para instalar.", "Update heruntergeladen. Zum Installieren neu starten.", "Mise à jour téléchargée. Redémarrez pour installer.", "Обновление загружено. Перезапустите для установки."),
+    ("Update installation was not completed. Restart to install.", "نصب آپدیت کامل نشد؛ برای نصب مجدد ریستارت کنید.", "更新安装未完成，请重启以重新安装。", "La instalación de la actualización no se completó. Reinicia para instalar.", "Update-Installation wurde nicht abgeschlossen. Zum Installieren neu starten.", "L'installation de la mise à jour n'est pas terminée. Redémarrez pour installer.", "Установка обновления не завершена. Перезапустите для установки."),
+    ("Restart", "ریستارت", "重启", "Reiniciar", "Neu starten", "Redémarrer", "Перезапуск"),
+    ("Updated to version", "به نسخه جدید آپدیت شد", "已更新至版本", "Actualizado a la versión", "Aktualisiert auf Version", "Mis à jour vers la version", "Обновлено до версии"),
+    ("What's New in Decia", "تغییرات نسخه جدید Decia", "Decia 新版本更新内容", "Novedades en Decia", "Neuigkeiten in Decia", "Nouveautés de Decia", "Что нового в Decia"),
     ("Proxy Mode", "حالت پروکسی", "代理模式", "Modo proxy", "Proxy-Modus", "Mode proxy", "Режим прокси"),
     ("Route all agent internet traffic (LLM providers, decision engine, web search) through an internal proxy.", "عبور تمام ترافیک اینترنتی ایجنت (مدل‌های LLM، تصمیم‌گیر و جستجوی وب) از طریق پروکسی داخلی.", "将智能体的所有网络流量（LLM 提供商、决策引擎、网页搜索）通过内部代理路由。", "Enruta todo el tráfico del agente (LLM, decisión, búsqueda web) a través de un proxy interno.", "Leitet den gesamten Internetverkehr des Agenten über einen internen Proxy.", "Achemine tout le trafic de l'agent (LLM, décision, recherche Web) via un proxy interne.", "Направлять весь интернет-трафик агента (LLM, движок решений, веб-поиск) через прокси."),
     ("Connection Type", "نوع اتصال", "连接类型", "Tipo de conexión", "Verbindungstyp", "Type de connexion", "Тип подключения"),
@@ -841,6 +870,7 @@ pub const UI_DICT: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
     ("Active Project Memory (DECIA.md)", "حافظه فعال پروژه (DECIA.md)", "当前项目记忆 (DECIA.md)", "Memoria activa del proyecto (DECIA.md)", "Aktiver Projektspeicher (DECIA.md)", "Mémoire active du projet (DECIA.md)", "Активная память проекта (DECIA.md)"),
     ("Injected into every agent decision and expert prompt.", "در تمامی تصمیم‌گیری‌ها و پرامپت‌های تخصصی ایجنت لحاظ می‌شود.", "将自动注入智能体的每次决策与专家提示中。", "Se inyecta en cada decisión y prompt del agente.", "Wird in jede Entscheidung und jeden Experten-Prompt eingebunden.", "Injectée dans chaque décision et prompt de l'agent.", "Добавляется в каждое решение и промпт агента."),
     ("Edit", "ویرایش", "编辑", "Editar", "Bearbeiten", "Modifier", "Изменить"),
+    ("Built-in", "داخلی", "内置", "Integrada", "Integriert", "Intégrée", "Встроенный"),
     ("Background Dreaming", "مرور پس‌زمینه (Dreaming)", "后台整理 (Dreaming)", "Sueño en segundo plano", "Hintergrund-Traumphase", "Rêve en arrière-plan", "Фоновая консолидация"),
     ("Runs only when idle (30m cooldown) to prune stale notes and add concise insights.", "تنها در زمان بیکاری (فاصله ۳۰ دقیقه‌ای) برای هرس نکات قدیمی و افزودن جمع‌بندی‌های کوتاه اجرا می‌شود.", "仅在空闲时运行（冷却 30 分钟），用于清理过时笔记并提炼精简洞见。", "Se ejecuta solo en inactividad (30 min) para depurar notas y añadir síntesis.", "Läuft nur im Leerlauf (30 Min. Pause), um veraltete Notizen zu bereinigen.", "S'exécute uniquement au repos (30 min) pour élaguer les notes obsolètes.", "Запускается только в простое (пауза 30 мин) для очистки устаревших заметок."),
     ("Require approval for suggestions rules", "نیاز به تایید برای قوانین پیشنهادی", "规则建议需要人工批准", "Requerir aprobación para reglas sugeridas", "Freigabe für Regelvorschläge erforderlich", "Exiger l'approbation des règles suggérées", "Требовать подтверждение для правил"),
@@ -1180,6 +1210,50 @@ pub const UI_DICT: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
     ("feature", "قابلیت سیستم", "功能", "función", "Funktion", "fonctionnalité", "функция"),
     ("Automation \"{name}\" is running in current session…", "اتوماسیون «{name}» در سشن فعلی در حال اجراست…", "自动化「{name}」正在当前会话中运行…", "La automatización \"{name}\" se está ejecutando en la sesión actual…", "Automatisierung \"{name}\" läuft in der aktuellen Sitzung…", "L'automatisation « {name} » est en cours dans la session actuelle…", "Автоматизация «{name}» выполняется в текущей сессии…"),
     ("Automation \"{name}\" is running in session [{id}]…", "اتوماسیون «{name}» در سشن [{id}] در حال اجراست…", "自动化「{name}」正在会话 [{id}] 中运行…", "La automatización \"{name}\" se está ejecutando en la sesión [{id}]…", "Automatisierung \"{name}\" läuft in Sitzung [{id}]…", "L'automatisation « {name} » est en cours dans la session [{id}]…", "Автоматизация «{name}» выполняется в сессии [{id}]…"),
+    ("Agent Skills", "اسکیل‌های ایجنت (Skills)", "智能体技能 (Skills)", "Habilidades del agente (Skills)", "Agenten-Skills", "Compétences de l'agent (Skills)", "Навыки агента (Skills)"),
+    ("Skills teach Decia reusable workflows via SKILL.md folders. Only enabled skill titles and short descriptions are sent in the system prompt; full instructions load on demand.", "اسکیل‌ها روش کارهای تخصصی را با پوشه‌های SKILL.md به دشیا آموزش می‌دهند. برای صرفه‌جویی در توکن، فقط نام و توضیح کوتاه اسکیل‌های فعال در System Prompt ارسال می‌شود و متن کامل در لحظه نیاز خوانده می‌شود.", "技能通过 SKILL.md 文件夹教导 Decia 可复用的工作流。为节省 Token，仅将已启用技能的名称和简短描述放入系统提示词，完整内容按需加载。", "Las habilidades enseñan flujos reutilizables mediante carpetas SKILL.md. Solo los títulos y descripciones cortas se envían en el prompt del sistema; el resto se carga bajo demanda.", "Skills vermitteln Decia wiederverwendbare Abläufe über SKILL.md-Ordner. Nur Titel und Kurzbeschreibungen aktiver Skills stehen im System-Prompt; Details werden bei Bedarf geladen.", "Les compétences enseignent à Decia des workflows réutilisables via des dossiers SKILL.md. Seuls les noms et courtes descriptions sont dans le prompt système ; le reste est chargé à la demande.", "Навыки обучают Decia рабочим процессам через папки SKILL.md. В системный промпт попадают только названия и краткие описания; полные инструкции загружаются по мере необходимости."),
+    ("Skills Folder:", "پوشه اسکیل‌ها:", "技能目录：", "Carpeta de skills:", "Skills-Ordner:", "Dossier des skills :", "Папка навыков:"),
+    ("Open Folder", "باز کردن پوشه", "打开文件夹", "Abrir carpeta", "Ordner öffnen", "Ouvrir le dossier", "Открыть папку"),
+    ("Create Skill", "ساخت اسکیل جدید", "新建技能", "Crear skill", "Skill erstellen", "Créer une skill", "Создать навык"),
+    ("Refresh", "بروزرسانی", "刷新", "Actualizar", "Aktualisieren", "Actualiser", "Обновить"),
+    ("Skill Name", "نام اسکیل", "技能名称", "Nombre de la skill", "Skill-Name", "Nom de la skill", "Название навыка"),
+    ("Short Description (used to decide when to load this skill)", "توضیح کوتاه (مدل بر اساس این متن تصمیم می‌گیرد چه زمانی اسکیل را بخواند)", "简短描述（模型据此决定何时加载该技能）", "Descripción breve (usada para decidir cuándo cargar esta skill)", "Kurzbeschreibung (entscheidet, wann der Skill geladen wird)", "Description courte (sert à décider quand charger cette skill)", "Краткое описание (определяет, когда загружать навык)"),
+    ("Instructions (SKILL.md Markdown body)", "دستورالعمل‌ها (متن Markdown فایل SKILL.md)", "指令内容（SKILL.md Markdown 正文）", "Instrucciones (cuerpo Markdown de SKILL.md)", "Anweisungen (SKILL.md Markdown-Inhalt)", "Instructions (contenu Markdown de SKILL.md)", "Инструкции (содержимое Markdown файла SKILL.md)"),
+    ("Cancel", "انصراف", "取消", "Cancelar", "Abbrechen", "Annuler", "Отмена"),
+    ("Save Skill", "ذخیره اسکیل", "保存技能", "Guardar skill", "Skill speichern", "Enregistrer", "Сохранить"),
+    ("No skills found in the skills folder yet. Drop a skill folder containing SKILL.md here or click Create Skill.", "هنوز اسکیلی در پوشه skills نیست. یک پوشه حاوی فایل SKILL.md داخل آن قرار دهید یا «ساخت اسکیل جدید» را بزنید.", "技能目录中暂无技能。请将包含 SKILL.md 的文件夹放入其中，或点击“新建技能”。", "Aún no hay skills en la carpeta. Coloca una carpeta con SKILL.md aquí o haz clic en Crear skill.", "Noch keine Skills im Ordner. Lege einen Ordner mit SKILL.md ab oder klicke auf Skill erstellen.", "Aucune skill trouvée. Déposez un dossier contenant SKILL.md ici ou cliquez sur Créer une skill.", "Навыков пока нет. Поместите папку с SKILL.md или нажмите «Создать навык»."),
+    ("Edit", "ویرایش", "编辑", "Editar", "Bearbeiten", "Modifier", "Изменить"),
+    ("Built-in", "داخلی", "内置", "Integrada", "Integriert", "Intégrée", "Встроенный"),
+    ("Delete", "حذف", "删除", "Eliminar", "Löschen", "Supprimer", "Удалить"),
+    ("Confirm delete?", "تأیید حذف؟", "确认删除？", "¿Confirmar eliminación?", "Löschen bestätigen?", "Confirmer la suppression ?", "Удалить?"),
+    ("Skill saved", "اسکیل ذخیره شد", "技能已保存", "Skill guardada", "Skill gespeichert", "Skill enregistrée", "Навык сохранён"),
+    ("Skill deleted", "اسکیل حذف شد", "技能已删除", "Skill eliminada", "Skill gelöscht", "Skill supprimée", "Навык удалён"),
+    ("Skill enabled", "اسکیل فعال شد", "技能已启用", "Skill activada", "Skill aktiviert", "Skill activée", "Навык включён"),
+    ("Skill disabled", "اسکیل غیرفعال شد", "技能已禁用", "Skill desactivada", "Skill deaktiviert", "Skill désactivée", "Навык отключён"),
+    ("Skill name is required", "نام اسکیل الزامی است", "技能名称不能为空", "El nombre de la skill es obligatorio", "Skill-Name ist erforderlich", "Le nom de la skill est requis", "Укажите название навыка"),
+    ("Add Skill", "افزودن اسکیل", "添加技能", "Añadir skill", "Skill hinzufügen", "Ajouter une skill", "Добавить навык"),
+    ("Drop a .zip archive or skill folder containing SKILL.md here", "فایل .zip یا پوشه اسکیل حاوی SKILL.md را اینجا بکشید و رها کنید", "将包含 SKILL.md 的 .zip 压缩包或技能文件夹拖放到此处", "Arrastra aquí un archivo .zip o una carpeta con SKILL.md", "Ziehe ein .zip-Archiv oder einen Skill-Ordner mit SKILL.md hierher", "Déposez une archive .zip ou un dossier contenant SKILL.md ici", "Перетащите сюда .zip-архив или папку с SKILL.md"),
+    ("Select .zip File", "انتخاب فایل .zip", "选择 .zip 文件", "Seleccionar archivo .zip", ".zip-Datei wählen", "Choisir un fichier .zip", "Выбрать .zip файл"),
+    ("Archive Password", "رمز فایل زیپ", "压缩包密码", "Contraseña del archivo", "Archiv-Passwort", "Mot de passe de l'archive", "Пароль архива"),
+    ("This ZIP archive is password-protected. Enter the password to extract it.", "این فایل زیپ رمزگذاری شده است. برای استخراج، رمز آن را وارد کنید.", "此 ZIP 压缩包受密码保护。请输入密码以解压。", "Este archivo ZIP está protegido con contraseña. Introdúcela para extraerlo.", "Dieses ZIP-Archiv ist passwortgeschützt. Gib das Passwort ein.", "Cette archive ZIP est protégée par mot de passe. Saisissez-le.", "Архив защищён паролем. Введите пароль для распаковки."),
+    ("Unlock & Import", "بازگشایی و افزودن", "解锁并导入", "Desbloquear e importar", "Entsperren & importieren", "Déverrouiller et importer", "Разблокировать и импортировать"),
+    ("Incorrect ZIP password", "رمز فایل زیپ اشتباه است", "ZIP 密码错误", "Contraseña de ZIP incorrecta", "Falsches ZIP-Passwort", "Mot de passe ZIP incorrect", "Неверный пароль архива"),
+    ("A skill with this name already exists", "اسکیلی با این نام از قبل وجود دارد", "已存在同名技能", "Ya existe una skill con este nombre", "Ein Skill mit diesem Namen existiert bereits", "Une skill portant ce nom existe déjà", "Навык с таким названием уже существует"),
+    ("AES-encrypted ZIP requires 7-Zip installed on your system (or use standard ZipCrypto password)", "برای استخراج فایل زیپ رمزگذاری‌شده با AES باید 7-Zip روی سیستم نصب باشد (یا از رمز ZipCrypto استاندارد استفاده کنید)", "AES 加密的 ZIP 需要系统安装 7-Zip（或使用标准 ZipCrypto 密码）", "Los ZIP cifrados con AES requieren 7-Zip instalado (o usar ZipCrypto estándar)", "AES-verschlüsselte ZIPs erfordern 7-Zip (oder Standard-ZipCrypto)", "Les archives ZIP chiffrées AES nécessitent 7-Zip (ou ZipCrypto standard)", "Для AES-шифрованных ZIP требуется установленный 7-Zip (или стандартный ZipCrypto)"),
+    ("Password-protected ZIP extraction requires 7-Zip or Python installed on your system", "استخراج فایل زیپ رمزدار نیازمند نصب بودن 7-Zip یا Python روی سیستم است", "解压受密码保护的 ZIP 需要系统安装 7-Zip 或 Python", "Extraer un ZIP con contraseña requiere tener instalado 7-Zip o Python", "Passwortgeschützte ZIPs erfordern 7-Zip oder Python", "L'extraction d'un ZIP protégé nécessite 7-Zip ou Python", "Для распаковки ZIP с паролем требуется 7-Zip или Python"),
+    ("Skill imported", "اسکیل با موفقیت اضافه شد", "技能已导入", "Skill importada", "Skill importiert", "Skill importée", "Навык импортирован"),
+    ("Force Semantic Search", "اجبار جستجوی معنایی (Force Semantic Search)", "强制启用语义搜索", "Forzar búsqueda semántica", "Semantische Suche erzwingen", "Forcer la recherche sémantique", "Принудительный семантический поиск"),
+    ("Requires Semantic Search in Features", "نیازمند فعال بودن Semantic Search در Features", "需要在功能设置中启用语义搜索", "Requiere Semantic Search en Funciones", "Erfordert Semantische Suche in Funktionen", "Nécessite Semantic Search dans Fonctionnalités", "Требуется Semantic Search в функциях"),
+    ("Confirm", "تأیید", "确认", "Confirmar", "Bestätigen", "Confirmer", "Подтвердить"),
+    ("Force Semantic Search Warning", "هشدار فعال‌سازی اجباری جستجوی معنایی", "强制语义搜索警告", "Advertencia de búsqueda semántica forzada", "Warnung: Semantische Suche erzwingen", "Avertissement : recherche sémantique forcée", "Предупреждение о принудительном семантическом поиске"),
+    ("This option is designed to reduce costs for large projects. This project does not currently meet the automatic Semantic Search conditions, and enabling it may slightly increase token usage.", "این گزینه جهت کاهش هزینه‌ها برای پروژه های سنگین است؛ اما این پروژه شرایط استفاده خودکار از جستجوی معنایی را ندارد و با فعال‌سازی آن احتمال افزایش جزئی مصرف توکن وجود دارد.", "此选项旨在降低大型项目的成本。当前项目尚不符合自动启用语义搜索的条件，强制启用可能会略微增加 Token 消耗。", "Esta opción está pensada para reducir costos en proyectos grandes. Este proyecto no cumple las condiciones automáticas de búsqueda semántica y activarla podría aumentar ligeramente el consumo de tokens.", "Diese Option dient der Kostensenkung bei großen Projekten. Dieses Projekt erfüllt die automatischen Bedingungen nicht; eine Aktivierung kann den Token-Verbrauch leicht erhöhen.", "Cette option vise à réduire les coûts pour les grands projets. Ce projet ne remplit pas les conditions automatiques ; l'activer pourrait augmenter légèrement la consommation de tokens.", "Эта опция предназначена для снижения затрат на крупных проектах. Текущий проект не соответствует автоматическим условиям, и её включение может немного увеличить расход токенов."),
+    ("No SKILL.md found in the dropped folder", "فایل SKILL.md در پوشه پیدا نشد", "未在文件夹中找到 SKILL.md", "No se encontró SKILL.md en la carpeta", "Keine SKILL.md im Ordner gefunden", "Aucun SKILL.md trouvé dans le dossier", "Файл SKILL.md не найден в папке"),
+    ("No SKILL.md found inside the imported archive or folder", "فایل یا پوشه آپلودی حاوی SKILL.md نبود", "上传的压缩包或文件夹中未包含 SKILL.md", "El archivo o carpeta subida no contiene SKILL.md", "Das hochgeladene Archiv oder der Ordner enthält keine SKILL.md", "L'archive ou le dossier importé ne contient pas de fichier SKILL.md", "В загруженном архиве или папке не найден файл SKILL.md"),
+    ("Attached Files (references / scripts)", "فایل‌های پیوست‌شده (راهنما / اسکریپت‌ها)", "附加文件（参考文档 / 脚本）", "Archivos adjuntos (referencias / scripts)", "Angehängte Dateien (Referenzen / Skripte)", "Fichiers joints (références / scripts)", "Прикреплённые файлы (справка / скрипты)"),
+    ("Drop text files here or click to attach", "فایل‌های متنی را اینجا بکشید یا برای انتخاب کلیک کنید", "将文本文件拖放到此处或点击选择", "Arrastra archivos de texto aquí o haz clic para adjuntar", "Textdateien hier ablegen oder zum Anhängen klicken", "Déposez des fichiers texte ici ou cliquez pour joindre", "Перетащите текстовые файлы или нажмите для выбора"),
+    ("Required description for this file...", "توضیح اجباری درباره کاربرد این فایل...", "此文件的必填说明...", "Descripción obligatoria para este archivo...", "Erforderliche Beschreibung für diese Datei...", "Description obligatoire pour ce fichier...", "Обязательное описание этого файла..."),
+    ("Please enter a description for every attached file", "لطفاً برای همه فایل‌های پیوست‌شده توضیح وارد کنید", "请为每个附加文件填写说明", "Introduce una descripción para cada archivo adjunto", "Bitte gib für jede angehängte Datei eine Beschreibung ein", "Veuillez saisir une description pour chaque fichier joint", "Укажите описание для каждого прикреплённого файла"),
+    ("Edit Skill", "ویرایش اسکیل", "编辑技能", "Editar skill", "Skill bearbeiten", "Modifier la skill", "Редактировать навык"),
 ];
 
 fn push_json_str(out: &mut String, s: &str) {

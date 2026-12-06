@@ -72,6 +72,15 @@ fn open_and_init() -> Connection {
              provider_id TEXT PRIMARY KEY,
              encrypted_key TEXT NOT NULL,
              updated_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS project_dream_state (
+             project_key TEXT PRIMARY KEY,
+             last_dream_ms INTEGER NOT NULL,
+             last_seen_session_ms INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS project_settings (
+             project_key TEXT PRIMARY KEY,
+             force_semantic_search INTEGER NOT NULL DEFAULT 0
          );",
     );
     migrate_legacy_json_if_needed(&conn);
@@ -557,4 +566,75 @@ pub fn save_all_automations(list: &[crate::automations::Automation]) {
         }
     }
     let _ = tx.commit();
+}
+
+pub fn load_project_dream_state(project_key: &str) -> (u64, u64) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    conn.query_row(
+        "SELECT last_dream_ms, last_seen_session_ms FROM project_dream_state WHERE project_key = ?1",
+        params![project_key],
+        |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+    )
+    .unwrap_or((0, 0))
+}
+
+pub fn save_project_dream_state(project_key: &str, last_dream_ms: u64, last_seen_session_ms: u64) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "INSERT INTO project_dream_state (project_key, last_dream_ms, last_seen_session_ms)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(project_key) DO UPDATE SET
+           last_dream_ms = excluded.last_dream_ms,
+           last_seen_session_ms = excluded.last_seen_session_ms",
+        params![project_key, last_dream_ms as i64, last_seen_session_ms as i64],
+    );
+}
+
+pub fn load_project_force_semantic(project_key: &str) -> bool {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    conn.query_row(
+        "SELECT force_semantic_search FROM project_settings WHERE project_key = ?1",
+        params![project_key],
+        |r| Ok(r.get::<_, i64>(0)? != 0),
+    )
+    .unwrap_or(false)
+}
+
+pub fn save_project_force_semantic(project_key: &str, enabled: bool) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "INSERT INTO project_settings (project_key, force_semantic_search)
+         VALUES (?1, ?2)
+         ON CONFLICT(project_key) DO UPDATE SET
+           force_semantic_search = excluded.force_semantic_search",
+        params![project_key, if enabled { 1i64 } else { 0i64 }],
+    );
+}
+
+pub fn clear_all_project_force_semantic() {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute("UPDATE project_settings SET force_semantic_search = 0", []);
+}
+
+pub fn get_meta(key: &str) -> Option<String> {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    conn.query_row(
+        "SELECT value FROM meta WHERE key = ?1",
+        params![key],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn set_meta(key: &str, value: &str) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![key, value],
+    );
+}
+
+pub fn delete_meta(key: &str) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute("DELETE FROM meta WHERE key = ?1", params![key]);
 }

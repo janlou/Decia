@@ -33,10 +33,16 @@ pub struct CodeSearchResult {
     pub score: f32,
 }
 
-/// Supported source file extensions for code indexing
+/// Supported source & text file extensions for code/semantic indexing
 pub const CODE_EXTENSIONS: &[&str] = &[
     "rs", "py", "js", "ts", "tsx", "jsx", "go", "c", "cpp", "h", "hpp",
-    "java", "cs", "php", "rb", "sh", "bash", "html", "css", "sql", "toml", "json", "yaml", "yml",
+    "java", "cs", "php", "rb", "lua", "kt", "kts", "swift", "dart", "scala",
+    "r", "clj", "ex", "exs", "erl", "hs", "pl", "pm",
+    "sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd",
+    "html", "css", "scss", "sass", "less", "vue", "svelte", "astro",
+    "sql", "graphql", "gql", "proto", "tf", "hcl",
+    "toml", "json", "yaml", "yml", "xml", "ini", "cfg", "conf", "env", "properties", "gradle",
+    "md", "mdx", "txt", "csv",
 ];
 
 /// Ignored directory names to keep indexing instantaneous and 0-token
@@ -1253,8 +1259,10 @@ pub fn smart_code_search(root: &Path, query: &str, limit: usize) -> SmartSearchR
     let scan = scan_project_stats(&canonical);
     let tier = classify_project_scale(scan.file_count, scan.total_bytes);
     let semantic_on = crate::embeddings::is_semantic_active();
+    let force_semantic = crate::projects::is_force_semantic_for_dir(&canonical)
+        || crate::projects::is_force_semantic_for_dir(root);
 
-    if tier == ProjectComplexityTier::Level2Large {
+    if tier == ProjectComplexityTier::Level2Large || (semantic_on && force_semantic) {
         if let Ok((changed_files, bm25_results)) = sync_and_search_sqlite_fts5(&canonical, &scan, query, limit) {
             if semantic_on {
                 if let Ok(mut conn) = open_code_index_db() {
@@ -1329,9 +1337,10 @@ fn run_idle_index_step() -> bool {
             continue;
         }
         let scan = scan_project_stats(&canonical);
-        if scan.file_count == 0
-            || classify_project_scale(scan.file_count, scan.total_bytes) != ProjectComplexityTier::Level2Large
-        {
+        let is_large = classify_project_scale(scan.file_count, scan.total_bytes)
+            == ProjectComplexityTier::Level2Large;
+        let forced = crate::projects::is_force_semantic_for_dir(&canonical);
+        if scan.file_count == 0 || (!is_large && !forced) {
             continue;
         }
         if let Ok((mut conn, proj_key, _changed)) = sync_sqlite_chunks_only(&canonical, &scan) {

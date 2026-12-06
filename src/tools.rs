@@ -930,6 +930,52 @@ pub fn lcs_diff<'a>(old_lines: &[&'a str], new_lines: &[&'a str]) -> (Vec<DiffLi
     (dlines, added_count, removed_count, scroll_line)
 }
 
+/// Merge sequential diffs on the same file into one cumulative 3-color diff
+/// from the state before `first` to the state after `latest`.
+pub fn merge_file_diffs(first: &serde_json::Value, latest: &serde_json::Value) -> serde_json::Value {
+    let extract_lines = |val: &serde_json::Value, keep_old: bool| -> Vec<String> {
+        val.get("lines")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|ln| {
+                        let kind = ln.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+                        let ok = if keep_old {
+                            matches!(kind, "normal" | "del" | "mod-old")
+                        } else {
+                            matches!(kind, "normal" | "add" | "mod-new")
+                        };
+                        if ok {
+                            ln.get("text").and_then(|t| t.as_str()).map(String::from)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let old_owned = extract_lines(first, true);
+    let new_owned = extract_lines(latest, false);
+    if old_owned.is_empty() && new_owned.is_empty() {
+        return latest.clone();
+    }
+    let old_refs: Vec<&str> = old_owned.iter().map(String::as_str).collect();
+    let new_refs: Vec<&str> = new_owned.iter().map(String::as_str).collect();
+    let (lines, added, removed, scroll_to_line) = lcs_diff(&old_refs, &new_refs);
+
+    let mut merged = latest.clone();
+    if let Some(obj) = merged.as_object_mut() {
+        obj.insert("lines".to_string(), serde_json::json!(lines));
+        obj.insert("added".to_string(), serde_json::json!(added));
+        obj.insert("removed".to_string(), serde_json::json!(removed));
+        obj.insert("scroll_to_line".to_string(), serde_json::json!(scroll_to_line));
+    }
+    crate::sessions::save_diff_payload(&merged);
+    merged
+}
+
 pub fn perform_professional_edit(
     path_str: &str,
     find: &str,
@@ -2380,6 +2426,27 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
         "chat" => Err("chat handled elsewhere".to_string()),
         "read_file" => {
             let path_str = args.first().ok_or("missing file path")?;
+            if let Some(builtin_content) = crate::builtin_skills::read_builtin_file(path_str) {
+                let lines: Vec<&str> = builtin_content.lines().collect();
+                let total_lines = lines.len();
+                let start_opt = args.get(1).and_then(|s| s.trim().parse::<usize>().ok()).filter(|&n| n >= 1);
+                let end_opt = args.get(2).and_then(|s| s.trim().parse::<usize>().ok()).filter(|&n| n >= 1);
+                if start_opt.is_some() || end_opt.is_some() {
+                    let s = start_opt.unwrap_or(1).saturating_sub(1).min(total_lines);
+                    let e = end_opt.unwrap_or(total_lines).min(total_lines).max(s);
+                    let mut out = format!("content of '{}' (lines {}-{} of {}):\n", path_str, s + 1, e, total_lines);
+                    for (idx, ln) in lines[s..e].iter().enumerate() {
+                        out.push_str(&format!("{}: {}\n", s + idx + 1, ln));
+                    }
+                    return Ok(out);
+                } else {
+                    let mut out = format!("content of '{}' ({} lines):\n", path_str, total_lines);
+                    for (idx, ln) in lines.iter().enumerate() {
+                        out.push_str(&format!("{}: {}\n", idx + 1, ln));
+                    }
+                    return Ok(out);
+                }
+            }
             let resolved = resolve_target_path(path_str);
             let ext = resolved.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
             let mime_opt = match ext.as_str() {

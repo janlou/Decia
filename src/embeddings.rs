@@ -317,6 +317,7 @@ pub fn current_status() -> SemanticStatus {
         enabled = false;
         settings.semantic_search_enabled = Some(false);
         let _ = crate::storage::write_settings(&settings);
+        crate::projects::clear_all_force_semantic_search();
     }
 
     let rt = runtime().lock().unwrap();
@@ -410,6 +411,7 @@ pub fn startup_verify_semantic_setting() {
         if s.semantic_search_enabled == Some(true) {
             s.semantic_search_enabled = Some(false);
             let _ = crate::storage::write_settings(&s);
+            crate::projects::clear_all_force_semantic_search();
         }
     }
 }
@@ -766,6 +768,7 @@ pub async fn semantic_download_cancel_handler() -> Json<SemanticStatus> {
     let mut s = crate::storage::read_settings();
     s.semantic_search_enabled = Some(false);
     let _ = crate::storage::write_settings(&s);
+    crate::projects::clear_all_force_semantic_search();
     Json(current_status())
 }
 
@@ -790,6 +793,7 @@ pub async fn semantic_toggle_handler(Json(req): Json<ToggleReq>) -> Json<Semanti
         s.semantic_search_enabled = Some(true);
     } else {
         s.semantic_search_enabled = Some(false);
+        crate::projects::clear_all_force_semantic_search();
     }
     let _ = crate::storage::write_settings(&s);
     Json(current_status())

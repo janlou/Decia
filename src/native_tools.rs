@@ -27,56 +27,56 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     let mut tools = vec![
         fn_schema(
             "read_file",
-            "Read a file's contents with line numbers. Use start_line and end_line for large files.",
+            "Read file with line numbers.",
             serde_json::json!({
-                "path": { "type": "string", "description": "File path (relative to project or absolute)" },
-                "start_line": { "type": "integer", "description": "Optional 1-based start line" },
-                "end_line": { "type": "integer", "description": "Optional 1-based end line" }
+                "path": { "type": "string" },
+                "start_line": { "type": "integer" },
+                "end_line": { "type": "integer" }
             }),
             &["path"],
         ),
         fn_schema(
             "edit_file",
-            "Edit an existing file by replacing target text with replacement text (creates diff & snapshot).",
+            "Replace target text in an existing file (empty target rewrites file).",
             serde_json::json!({
-                "path": { "type": "string", "description": "Target file path" },
-                "target": { "type": "string", "description": "Exact existing text to replace (leave empty to rewrite whole file)" },
-                "replacement": { "type": "string", "description": "New text to insert in place of target" }
+                "path": { "type": "string" },
+                "target": { "type": "string" },
+                "replacement": { "type": "string" }
             }),
             &["path", "replacement"],
         ),
         fn_schema(
             "write_file",
-            "Create a new file or overwrite an existing file with full content.",
+            "Create or overwrite a file with full content.",
             serde_json::json!({
-                "path": { "type": "string", "description": "File path to write" },
-                "content": { "type": "string", "description": "Full text content to write" }
+                "path": { "type": "string" },
+                "content": { "type": "string" }
             }),
             &["path", "content"],
         ),
         fn_schema(
             "grep_search",
-            "Search for a text pattern across files in a directory, returning file paths, line numbers, and matching lines.",
+            "Case-insensitive text search across files.",
             serde_json::json!({
-                "pattern": { "type": "string", "description": "Text pattern to search for (case-insensitive)" },
-                "path": { "type": "string", "description": "Directory to search in (defaults to project root)" }
+                "pattern": { "type": "string" },
+                "path": { "type": "string" }
             }),
             &["pattern"],
         ),
         fn_schema(
             "find_files",
-            "Find files by name or substring recursively in a directory.",
+            "Find files by name/substring recursively.",
             serde_json::json!({
-                "pattern": { "type": "string", "description": "Filename or path substring to match (e.g. '.rs' or 'config')" },
-                "path": { "type": "string", "description": "Root directory (defaults to project root)" }
+                "pattern": { "type": "string" },
+                "path": { "type": "string" }
             }),
             &["pattern"],
         ),
         fn_schema(
             "list_dir",
-            "List files and subdirectories in a directory.",
+            "List directory entries.",
             serde_json::json!({
-                "path": { "type": "string", "description": "Directory path (defaults to project root)" }
+                "path": { "type": "string" }
             }),
             &[],
         ),
@@ -84,75 +84,62 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
             "delete_file",
             "Delete a file or non-protected directory.",
             serde_json::json!({
-                "path": { "type": "string", "description": "Path to delete" }
+                "path": { "type": "string" }
             }),
             &["path"],
         ),
         fn_schema(
             "rename_file",
-            "Rename or move an existing file or directory.",
+            "Rename or move a file/directory.",
             serde_json::json!({
-                "source": { "type": "string", "description": "Existing path" },
-                "destination": { "type": "string", "description": "New name or path" }
+                "source": { "type": "string" },
+                "destination": { "type": "string" }
             }),
             &["source", "destination"],
         ),
         fn_schema(
             "copy_file",
-            "Copy an existing file to a new destination.",
+            "Copy a file to a new path.",
             serde_json::json!({
-                "source": { "type": "string", "description": "Source file path" },
-                "destination": { "type": "string", "description": "Destination path" }
+                "source": { "type": "string" },
+                "destination": { "type": "string" }
             }),
             &["source", "destination"],
         ),
         fn_schema(
             "run_command",
-            "Execute a shell/terminal command in the workspace.",
+            "Run a shell command in the workspace.",
             serde_json::json!({
-                "command": { "type": "string", "description": "Shell command to execute" },
-                "cwd": { "type": "string", "description": "Optional working directory" }
+                "command": { "type": "string" },
+                "cwd": { "type": "string" }
             }),
             &["command"],
         ),
         fn_schema(
             "code_search",
-            "Semantic & structural symbol search across the indexed project codebase.",
+            "Semantic & symbol search across project code.",
             serde_json::json!({
-                "query": { "type": "string", "description": "Function, struct, symbol, or concept to search" }
+                "query": { "type": "string" }
             }),
             &["query"],
         ),
         fn_schema(
-            "git_status",
-            "Show git working tree status for the project.",
-            serde_json::json!({}),
-            &[],
-        ),
-        fn_schema(
-            "git_diff",
-            "Show git diff for the project or a specific file.",
+            "git",
+            "Run git operation.",
             serde_json::json!({
-                "path": { "type": "string", "description": "Optional file path" }
+                "action": { "type": "string", "enum": ["status", "diff", "log", "branch", "checkout", "commit"] },
+                "arg": { "type": "string", "description": "Optional path, count, branch, or commit message" }
             }),
-            &[],
-        ),
-        fn_schema(
-            "git_commit",
-            "Commit staged/working changes in git with a commit message.",
-            serde_json::json!({
-                "message": { "type": "string", "description": "Commit message" }
-            }),
-            &["message"],
+            &["action"],
         ),
     ];
 
     if settings.is_web_search_enabled() {
         tools.push(fn_schema(
             "web_search",
-            "Search the live internet for documentation, answers, or websites.",
+            "Search the web.",
             serde_json::json!({
-                "query": { "type": "string", "description": "Search query" }
+                "query": { "type": "string" }
             }),
             &["query"],
         ));
@@ -160,69 +147,35 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if settings.is_web_fetch_enabled() {
         tools.push(fn_schema(
             "web_fetch",
-            "Fetch and read readable text content from a URL.",
+            "Fetch readable text from a URL.",
             serde_json::json!({
-                "url": { "type": "string", "description": "HTTP/HTTPS URL to fetch" }
+                "url": { "type": "string" }
             }),
             &["url"],
         ));
     }
     if settings.is_browser_automation_enabled() {
         tools.push(fn_schema(
-            "browser_navigate",
-            "Open a URL or localhost address in the interactive in-app browser.",
+            "browser",
+            "Control the interactive in-app browser.",
             serde_json::json!({
-                "url": { "type": "string", "description": "URL to open" }
+                "action": { "type": "string", "enum": ["navigate", "click", "type", "scroll", "logs", "vision"] },
+                "url": { "type": "string" },
+                "index": { "type": "string", "description": "Element [N]" },
+                "text": { "type": "string" },
+                "direction": { "type": "string", "enum": ["down", "up"] },
+                "press_enter": { "type": "string" },
+                "question": { "type": "string" }
             }),
-            &["url"],
-        ));
-        tools.push(fn_schema(
-            "browser_click",
-            "Click a numbered interactive element [N] in the in-app browser.",
-            serde_json::json!({
-                "index": { "type": "string", "description": "Element number [N] to click" }
-            }),
-            &["index"],
-        ));
-        tools.push(fn_schema(
-            "browser_type",
-            "Type text into a numbered form input [N] in the in-app browser.",
-            serde_json::json!({
-                "index": { "type": "string", "description": "Element number [N]" },
-                "text": { "type": "string", "description": "Text to type" },
-                "press_enter": { "type": "string", "description": "'true' or 'false' (default 'true')" }
-            }),
-            &["index", "text"],
-        ));
-        tools.push(fn_schema(
-            "browser_scroll",
-            "Scroll the in-app browser window 'down' or 'up'.",
-            serde_json::json!({
-                "direction": { "type": "string", "description": "'down' or 'up'" }
-            }),
-            &[],
-        ));
-        tools.push(fn_schema(
-            "browser_get_logs",
-            "Inspect network logs, HTTP errors, and current state of the in-app browser.",
-            serde_json::json!({}),
-            &[],
-        ));
-        tools.push(fn_schema(
-            "browser_vision_debug",
-            "Take a screenshot of the current in-app browser page and inspect it visually with a Vision LLM for layout, contrast, or UI issues.",
-            serde_json::json!({
-                "question": { "type": "string", "description": "Optional specific visual question or focus area" }
-            }),
-            &[],
+            &["action"],
         ));
     }
     if include_advisor {
         tools.push(fn_schema(
             "advisor",
-            "Consult the stronger Advisor model for difficult architectural, debugging, or verification decisions.",
+            "Consult the Advisor model for hard architectural/debugging decisions.",
             serde_json::json!({
-                "question": { "type": "string", "description": "Specific technical question for the Advisor" }
+                "question": { "type": "string" }
             }),
             &["question"],
         ));
@@ -230,11 +183,11 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if settings.is_subagents_enabled() {
         tools.push(fn_schema(
             "subagent",
-            "Launch an isolated Sub-Agent with its own context window. Use mode='read' (default, max 8 steps) for research/audits, or mode='write' (max 10 steps, isolated git worktree when available) to implement/test independent subtasks in parallel. Returns a concise summary.",
+            "Launch an isolated Sub-Agent (mode='read' or 'write') for parallel research or implementation.",
             serde_json::json!({
-                "role": { "type": "string", "description": "Short role title, e.g. 'Codebase Researcher', 'Backend Implementer', or 'Test Verifier'" },
-                "task": { "type": "string", "description": "Specific research/implementation instructions and what findings or changes to return" },
-                "mode": { "type": "string", "enum": ["read", "write"], "description": "Execution mode: 'read' (read-only research, default) or 'write' (file edits + sandboxed commands in isolated worktree)" }
+                "role": { "type": "string" },
+                "task": { "type": "string" },
+                "mode": { "type": "string", "enum": ["read", "write"] }
             }),
             &["role", "task"],
         ));
@@ -503,6 +456,33 @@ pub fn tool_call_to_exec_args(
         }
         "web_search" => ("web_search".to_string(), vec![get_str("query")]),
         "web_fetch" => ("web_fetch".to_string(), vec![get_str("url")]),
+        "browser" => {
+            let act = get_str("action");
+            match act.as_str() {
+                "navigate" => ("browser_navigate".to_string(), vec![get_str("url")]),
+                "click" => ("browser_click".to_string(), vec![get_str("index")]),
+                "type" => {
+                    let idx = get_str("index");
+                    let txt = get_str("text");
+                    let enter = get_str("press_enter");
+                    if enter.is_empty() {
+                        ("browser_type".to_string(), vec![idx, txt])
+                    } else {
+                        ("browser_type".to_string(), vec![idx, txt, enter])
+                    }
+                }
+                "scroll" => {
+                    let dir = get_str("direction");
+                    ("browser_scroll".to_string(), vec![if dir.is_empty() { "down".to_string() } else { dir }])
+                }
+                "logs" => ("browser_get_logs".to_string(), vec![]),
+                "vision" => {
+                    let q = get_str("question");
+                    if q.is_empty() { ("browser_vision_debug".to_string(), vec![]) } else { ("browser_vision_debug".to_string(), vec![q]) }
+                }
+                _ => ("browser_get_logs".to_string(), vec![]),
+            }
+        }
         "browser_navigate" => ("browser_navigate".to_string(), vec![get_str("url")]),
         "browser_click" => ("browser_click".to_string(), vec![get_str("index")]),
         "browser_type" => {
@@ -533,6 +513,25 @@ pub fn tool_call_to_exec_args(
             }
         }
         "code_search" => ("code_search".to_string(), vec![get_str("query")]),
+        "git" => {
+            let act = get_str("action");
+            let arg = get_str("arg");
+            match act.as_str() {
+                "status" => ("git_status".to_string(), vec![]),
+                "diff" => {
+                    if arg.is_empty() {
+                        ("git_diff".to_string(), vec![])
+                    } else {
+                        ("git_diff".to_string(), vec![resolve_proj_path(&arg, session_proj)])
+                    }
+                }
+                "log" => ("git_log".to_string(), if arg.is_empty() { vec![] } else { vec![arg] }),
+                "branch" => ("git_branch".to_string(), if arg.is_empty() { vec![] } else { vec![arg] }),
+                "checkout" => ("git_checkout".to_string(), vec![arg]),
+                "commit" => ("git_commit".to_string(), vec![arg]),
+                _ => ("git_status".to_string(), vec![]),
+            }
+        }
         "git_status" => ("git_status".to_string(), vec![]),
         "git_diff" => {
             let p = get_str("path");

@@ -274,9 +274,6 @@ pub fn ensure_project_memory(project_dir: &std::path::Path, project_name: &str) 
     if !mem_file.exists() {
         let initial_template = format!(
             "# Project Memory: {}\n\n\
-             ## Tech Stack & Conventions\n\
-             - Languages & tools: Auto-detected from workspace files\n\
-             - Architecture notes: Maintain clean, modular code\n\n\
              ## Working Notes & Preferences\n\
              - Keep responses focused, practical, and clean\n",
             project_name
@@ -542,6 +539,66 @@ fn resolve_mind_project(project: Option<&str>, session_id: Option<&str>) -> (Str
     (p_name, proj_dir)
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
+pub struct ProjectLocalSettings {
+    #[serde(default)]
+    pub force_semantic_search: bool,
+}
+
+fn project_local_settings_path(proj_dir: &std::path::Path) -> PathBuf {
+    proj_dir.join(".project_settings.json")
+}
+
+pub fn read_project_local_settings(proj_dir: &std::path::Path) -> ProjectLocalSettings {
+    let key = dream_project_key(proj_dir);
+    let legacy_path = project_local_settings_path(proj_dir);
+    if legacy_path.exists() {
+        if let Ok(raw) = fs::read_to_string(&legacy_path) {
+            if let Ok(parsed) = serde_json::from_str::<ProjectLocalSettings>(&raw) {
+                crate::db::save_project_force_semantic(&key, parsed.force_semantic_search);
+                let _ = fs::remove_file(&legacy_path);
+                return parsed;
+            }
+        }
+        let _ = fs::remove_file(&legacy_path);
+    }
+    ProjectLocalSettings {
+        force_semantic_search: crate::db::load_project_force_semantic(&key),
+    }
+}
+
+pub fn write_project_local_settings(proj_dir: &std::path::Path, s: &ProjectLocalSettings) {
+    let key = dream_project_key(proj_dir);
+    crate::db::save_project_force_semantic(&key, s.force_semantic_search);
+    let legacy_path = project_local_settings_path(proj_dir);
+    if legacy_path.exists() {
+        let _ = fs::remove_file(legacy_path);
+    }
+}
+
+pub fn is_force_semantic_for_dir(proj_dir: &std::path::Path) -> bool {
+    if !crate::embeddings::is_semantic_active() {
+        return false;
+    }
+    read_project_local_settings(proj_dir).force_semantic_search
+}
+
+pub fn clear_all_force_semantic_search() {
+    crate::db::clear_all_project_force_semantic();
+    let root = projects_dir();
+    if let Ok(entries) = fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let settings_path = project_local_settings_path(&p);
+                if settings_path.exists() {
+                    let _ = fs::remove_file(settings_path);
+                }
+            }
+        }
+    }
+}
+
 pub async fn project_mind_get_handler(
     axum::extract::Query(q): axum::extract::Query<MindGetQuery>,
 ) -> axum::Json<serde_json::Value> {
@@ -551,6 +608,8 @@ pub async fn project_mind_get_handler(
     let pending = read_pending_rules(&proj_dir);
     let s = crate::storage::read_settings();
     let dream_state = read_dream_state(&proj_dir);
+    let semantic_active = crate::embeddings::is_semantic_active();
+    let force_semantic = semantic_active && read_project_local_settings(&proj_dir).force_semantic_search;
 
     axum::Json(serde_json::json!({
         "ok": true,
@@ -559,7 +618,10 @@ pub async fn project_mind_get_handler(
         "content": decia_content,
         "pending": pending,
         "dreaming_enabled": s.mind_dreaming_enabled.unwrap_or(false),
+        "dreaming_running": DREAM_RUNNING.load(std::sync::atomic::Ordering::SeqCst),
         "require_approval": s.mind_require_approval.unwrap_or(true),
+        "semantic_search_active": semantic_active,
+        "force_semantic_search": force_semantic,
         "last_dream_ms": dream_state.last_dream_ms
     }))
 }
@@ -663,8 +725,13 @@ pub async fn project_mind_update_notes_handler(
 
 #[derive(serde::Deserialize)]
 pub struct MindSettingsReq {
+    pub project: Option<String>,
+    pub session_id: Option<String>,
     pub dreaming_enabled: Option<bool>,
     pub require_approval: Option<bool>,
+    pub force_semantic_search: Option<bool>,
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 pub async fn project_mind_settings_handler(
@@ -678,8 +745,52 @@ pub async fn project_mind_settings_handler(
         s.mind_require_approval = Some(a);
     }
     let _ = crate::storage::write_settings(&s);
+
+    let (_p_name, proj_dir) = resolve_mind_project(q.project.as_deref(), q.session_id.as_deref());
+    let semantic_active = crate::embeddings::is_semantic_active();
+    let mut local = read_project_local_settings(&proj_dir);
+    let mut needs_confirmation = false;
+
+    if let Some(want_force) = q.force_semantic_search {
+        if !want_force {
+            local.force_semantic_search = false;
+            write_project_local_settings(&proj_dir, &local);
+        } else if !semantic_active {
+            local.force_semantic_search = false;
+            write_project_local_settings(&proj_dir, &local);
+            return axum::Json(serde_json::json!({
+                "ok": false,
+                "semantic_search_active": false,
+                "force_semantic_search": false,
+                "dreaming_enabled": s.mind_dreaming_enabled.unwrap_or(false),
+                "require_approval": s.mind_require_approval.unwrap_or(true)
+            }));
+        } else {
+            let dir_for_scan = proj_dir.clone();
+            let is_large = tokio::task::spawn_blocking(move || {
+                let canonical = dir_for_scan.canonicalize().unwrap_or(dir_for_scan);
+                let scan = crate::indexer::scan_project_stats(&canonical);
+                crate::indexer::classify_project_scale(scan.file_count, scan.total_bytes)
+                    == crate::indexer::ProjectComplexityTier::Level2Large
+            })
+            .await
+            .unwrap_or(false);
+
+            if !is_large && !q.confirmed {
+                needs_confirmation = true;
+            } else {
+                local.force_semantic_search = true;
+                write_project_local_settings(&proj_dir, &local);
+            }
+        }
+    }
+
+    let force_semantic = semantic_active && local.force_semantic_search;
     axum::Json(serde_json::json!({
         "ok": true,
+        "needs_confirmation": needs_confirmation,
+        "semantic_search_active": semantic_active,
+        "force_semantic_search": force_semantic,
         "dreaming_enabled": s.mind_dreaming_enabled.unwrap_or(false),
         "require_approval": s.mind_require_approval.unwrap_or(true)
     }))
@@ -688,6 +799,14 @@ pub async fn project_mind_settings_handler(
 static LAST_USER_ACTIVITY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static ACTIVE_AGENT_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static DREAM_ENGINE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DREAM_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct DreamRunningGuard;
+impl Drop for DreamRunningGuard {
+    fn drop(&mut self) {
+        DREAM_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 const DREAM_IDLE_MS: u64 = 90_000;          // Only dream after >= 90s of user idle
 const DREAM_COOLDOWN_MS: u64 = 30 * 60_000; // Minimum 30m between dreams per project
@@ -725,18 +844,40 @@ struct DreamState {
     last_seen_session_ms: u64,
 }
 
+fn dream_project_key(proj_dir: &std::path::Path) -> String {
+    proj_dir
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase()
+}
+
 fn read_dream_state(proj_dir: &std::path::Path) -> DreamState {
-    let p = proj_dir.join(".mind_dream_state.json");
-    fs::read_to_string(p)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let key = dream_project_key(proj_dir);
+    let (last_dream_ms, last_seen_session_ms) = crate::db::load_project_dream_state(&key);
+    if last_dream_ms > 0 || last_seen_session_ms > 0 {
+        return DreamState { last_dream_ms, last_seen_session_ms };
+    }
+    let legacy_path = proj_dir.join(".mind_dream_state.json");
+    if legacy_path.exists() {
+        if let Ok(raw) = fs::read_to_string(&legacy_path) {
+            if let Ok(parsed) = serde_json::from_str::<DreamState>(&raw) {
+                crate::db::save_project_dream_state(&key, parsed.last_dream_ms, parsed.last_seen_session_ms);
+                let _ = fs::remove_file(&legacy_path);
+                return parsed;
+            }
+        }
+        let _ = fs::remove_file(&legacy_path);
+    }
+    DreamState::default()
 }
 
 fn write_dream_state(proj_dir: &std::path::Path, st: &DreamState) {
-    let p = proj_dir.join(".mind_dream_state.json");
-    if let Ok(s) = serde_json::to_string(st) {
-        let _ = fs::write(p, s);
+    let key = dream_project_key(proj_dir);
+    crate::db::save_project_dream_state(&key, st.last_dream_ms, st.last_seen_session_ms);
+    let legacy_path = proj_dir.join(".mind_dream_state.json");
+    if legacy_path.exists() {
+        let _ = fs::remove_file(legacy_path);
     }
 }
 
@@ -807,6 +948,9 @@ async fn run_dream_cycle_once() -> Result<(), String> {
     let Some((_pname, proj_dir, newest_ms, plist)) = target else {
         return Ok(());
     };
+
+    DREAM_RUNNING.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _dream_guard = DreamRunningGuard;
 
     // Build ultra-compact transcript digest (<= 2,200 chars) to minimize token usage
     let mut digest = String::new();

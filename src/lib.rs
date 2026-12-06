@@ -24,6 +24,8 @@ pub mod core;
 pub use core as agent;
 pub mod expert;
 pub mod mcp;
+pub mod builtin_skills;
+pub mod skills;
 pub mod symbols;
 pub mod indexer;
 pub mod embeddings;
@@ -34,6 +36,7 @@ pub mod model_caps;
 pub mod browser;
 pub mod i18n;
 pub mod native_tools;
+pub mod updater;
 
 use platform::{BIND_ADDR, get_platform, open_data_dir};
 use security::security_headers_and_origin_guard;
@@ -61,6 +64,7 @@ pub fn create_router() -> Router {
     crate::embeddings::startup_verify_semantic_setting();
     crate::projects::start_dreaming_engine();
     crate::indexer::start_idle_indexing_engine();
+    crate::updater::startup_verify_and_schedule();
     if tokio::runtime::Handle::try_current().is_ok() {
         tokio::spawn(async {
             crate::embeddings::probe_all_models().await;
@@ -84,6 +88,14 @@ pub fn create_router() -> Router {
         .route("/api/semantic/download/resume", post(embeddings::semantic_download_resume_handler))
         .route("/api/semantic/download/cancel", post(embeddings::semantic_download_cancel_handler))
         .route("/api/semantic/toggle", post(embeddings::semantic_toggle_handler))
+        .route("/api/update/status", get(updater::update_status_handler))
+        .route("/api/update/check", post(updater::update_check_handler))
+        .route("/api/update/download/start", post(updater::update_download_start_handler))
+        .route("/api/update/download/pause", post(updater::update_download_pause_handler))
+        .route("/api/update/download/resume", post(updater::update_download_resume_handler))
+        .route("/api/update/download/cancel", post(updater::update_download_cancel_handler))
+        .route("/api/update/restart", post(updater::update_restart_handler))
+        .route("/api/update/whats_new_ack", post(updater::update_whats_new_ack_handler))
         .route("/api/provider_key", post(provider_key))
         .route("/api/provider_delete", post(provider_delete))
         .route("/api/provider_test", post(provider_test))
@@ -134,6 +146,15 @@ pub fn create_router() -> Router {
         .route("/api/access/answer", post(access_answer))
         .route("/api/capability/answer", post(capability_answer))
         .route("/api/mcp/probe", post(mcp_probe_handler))
+        .route("/api/skills", get(skills::skills_list_handler))
+        .route("/api/skills/get", post(skills::skills_get_handler))
+        .route("/api/skills/sync_schema", post(skills::skills_sync_schema_handler))
+        .route("/api/skills/save", post(skills::skills_save_handler))
+        .route("/api/skills/import_zip", post(skills::skills_import_zip_handler).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+        .route("/api/skills/import_folder", post(skills::skills_import_folder_handler).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+        .route("/api/skills/toggle", post(skills::skills_toggle_handler))
+        .route("/api/skills/delete", post(skills::skills_delete_handler))
+        .route("/api/skills/open_dir", post(skills::skills_open_dir_handler))
         .route("/api/terminal/processes", get(terminal_processes_handler))
         .route("/api/terminal/exec", post(terminal_exec_handler))
         .route("/api/terminal/kill", post(terminal_kill_handler))
@@ -159,6 +180,7 @@ pub fn create_router() -> Router {
 
 pub async fn run_server(addr: SocketAddr, rx_shutdown: Option<tokio::sync::oneshot::Receiver<()>>) {
     crate::db::ensure_migrated();
+    crate::skills::ensure_skills_dir();
     crate::browser::cleanup_all_profiles();
     let startup_settings = crate::storage::read_settings();
     crate::platform::apply_prevent_sleep(startup_settings.is_prevent_sleep());

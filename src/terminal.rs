@@ -1089,11 +1089,7 @@ where
             }
 
             let first_line = clean_out.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-            let preview_snippet = if first_line.len() > 100 {
-                format!("{}…", &first_line[..100])
-            } else {
-                first_line.to_string()
-            };
+            let preview_snippet = crate::sessions::truncated(first_line, 100);
 
             emit(serde_json::json!({
                 "ev": "cmd_end",
@@ -1134,11 +1130,7 @@ where
                 }
 
                 let first_err_line = clean_out.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-                let err_snippet = if first_err_line.len() > 100 {
-                    format!("{}…", &first_err_line[..100])
-                } else {
-                    first_err_line.to_string()
-                };
+                let err_snippet = crate::sessions::truncated(first_err_line, 100);
 
                 emit(serde_json::json!({
                     "ev": "cmd_end",

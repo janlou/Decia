@@ -15,6 +15,28 @@ async function openDiffModal(diffId){
       }
     }catch(e){}
   }
+  if(diff && Array.isArray(diff._merged_diff_ids) && diff._merged_diff_ids.length > 1 && !diff._merged_computed){
+    const parts = [];
+    for(const partId of diff._merged_diff_ids){
+      let p = window.DIFF_STORE ? window.DIFF_STORE[partId] : null;
+      if(!p || !Array.isArray(p.lines)){
+        try {
+          const r = await fetch('/api/diff?id=' + encodeURIComponent(partId));
+          const d = await r.json();
+          if(d.ok && d.diff){
+            p = d.diff;
+            window.DIFF_STORE[partId] = p;
+          }
+        }catch(e){}
+      }
+      if(p && Array.isArray(p.lines)) parts.push(p);
+    }
+    if(parts.length > 1){
+      const merged = mergeFileDiffGroup(parts);
+      diff = { ...diff, ...merged, diff_id: diff.diff_id, _merged_computed: true };
+      window.DIFF_STORE[diffId] = diff;
+    }
+  }
   if(!diff){
     showNativeNotify('Could not load diff data');
     return;
@@ -465,34 +487,164 @@ function createDiffPillBtn(filePath, added, removed, diffId){
   return btn;
 }
 
+function computeCombinedDiffLines(oldLines, newLines){
+  let prefix = 0;
+  const minLen = Math.min(oldLines.length, newLines.length);
+  while(prefix < minLen && oldLines[prefix] === newLines[prefix]) prefix++;
+
+  let suffix = 0;
+  while(
+    suffix < (oldLines.length - prefix) &&
+    suffix < (newLines.length - prefix) &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ){
+    suffix++;
+  }
+
+  const dlines = [];
+  let curOld = 1, curNew = 1;
+  let added = 0, removed = 0;
+
+  for(let i = 0; i < prefix; i++){
+    dlines.push({ kind: 'normal', old_num: curOld++, new_num: curNew++, text: oldLines[i] });
+  }
+
+  const midOld = oldLines.slice(prefix, oldLines.length - suffix);
+  const midNew = newLines.slice(prefix, newLines.length - suffix);
+
+  const pushChangeBlock = (dels, adds) => {
+    removed += dels.length;
+    added += adds.length;
+    const pairs = Math.min(dels.length, adds.length);
+    for(let i = 0; i < dels.length; i++){
+      dlines.push({
+        kind: i < pairs ? 'mod-old' : 'del',
+        old_num: curOld++,
+        new_num: null,
+        text: dels[i]
+      });
+    }
+    for(let i = 0; i < adds.length; i++){
+      dlines.push({
+        kind: i < pairs ? 'mod-new' : 'add',
+        old_num: null,
+        new_num: curNew++,
+        text: adds[i]
+      });
+    }
+  };
+
+  if(midOld.length * midNew.length <= 2500000){
+    const m = midOld.length, n = midNew.length;
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for(let i = m - 1; i >= 0; i--){
+      for(let j = n - 1; j >= 0; j--){
+        if(midOld[i] === midNew[j]) dp[i][j] = 1 + dp[i + 1][j + 1];
+        else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const ops = [];
+    let i = 0, j = 0;
+    while(i < m && j < n){
+      if(midOld[i] === midNew[j]){
+        ops.push(['=', midOld[i]]);
+        i++; j++;
+      } else if(dp[i + 1][j] >= dp[i][j + 1]){
+        ops.push(['-', midOld[i++]]);
+      } else {
+        ops.push(['+', midNew[j++]]);
+      }
+    }
+    while(i < m) ops.push(['-', midOld[i++]]);
+    while(j < n) ops.push(['+', midNew[j++]]);
+
+    let idx = 0;
+    while(idx < ops.length){
+      if(ops[idx][0] === '='){
+        dlines.push({ kind: 'normal', old_num: curOld++, new_num: curNew++, text: ops[idx][1] });
+        idx++;
+      } else {
+        const dels = [], adds = [];
+        while(idx < ops.length && (ops[idx][0] === '-' || ops[idx][0] === '+')){
+          if(ops[idx][0] === '-') dels.push(ops[idx][1]);
+          else adds.push(ops[idx][1]);
+          idx++;
+        }
+        pushChangeBlock(dels, adds);
+      }
+    }
+  } else {
+    pushChangeBlock(midOld, midNew);
+  }
+
+  for(let i = oldLines.length - suffix; i < oldLines.length; i++){
+    dlines.push({ kind: 'normal', old_num: curOld++, new_num: curNew++, text: oldLines[i] });
+  }
+
+  let scrollTo = 1;
+  for(let i = 0; i < dlines.length; i++){
+    if(dlines[i].kind !== 'normal'){ scrollTo = i + 1; break; }
+  }
+  return { lines: dlines, added, removed, scroll_to_line: scrollTo };
+}
+
+function mergeFileDiffGroup(group){
+  const first = group[0];
+  const last = group[group.length - 1];
+  const ids = group.map(x => x.diff_id).filter(Boolean);
+  const allHaveLines = group.every(x => Array.isArray(x.lines));
+  if(allHaveLines){
+    const oldLines = first.lines
+      .filter(ln => ln.kind === 'normal' || ln.kind === 'del' || ln.kind === 'mod-old')
+      .map(ln => ln.text);
+    const newLines = last.lines
+      .filter(ln => ln.kind === 'normal' || ln.kind === 'add' || ln.kind === 'mod-new')
+      .map(ln => ln.text);
+    const combined = computeCombinedDiffLines(oldLines, newLines);
+    return {
+      ...last,
+      ...combined,
+      diff_id: last.diff_id,
+      _merged_diff_ids: ids,
+      _merged_computed: true
+    };
+  }
+  return {
+    ...last,
+    added: group.reduce((sum, x) => sum + (Number(x.added) || 0), 0),
+    removed: group.reduce((sum, x) => sum + (Number(x.removed) || 0), 0),
+    _merged_diff_ids: ids,
+    _merged_computed: false
+  };
+}
+
 function renderDiffsComponent(container, diffs){
   if(!container || !diffs) return;
   const list = Array.isArray(diffs) ? diffs : [diffs];
   if(list.length === 0) return;
 
-  // Deduplicate & merge by normalized file_path (sum added/removed per file, keep latest diff_id)
-  const uniqueMap = new Map();
+  // Store individual diffs in window.DIFF_STORE before merging
+  window.DIFF_STORE = window.DIFF_STORE || {};
+  for(const d of list){
+    if(d && d.diff_id) window.DIFF_STORE[d.diff_id] = d;
+  }
+
+  // Group by normalized file_path and merge sequential edits into a single cumulative diff
+  const groupedMap = new Map();
   for(const d of list){
     if(!d) continue;
     const rawKey = (d.file_path || d.file_name || d.diff_id || '');
     const key = rawKey.replace(/\\/g, '/').toLowerCase();
     if(!key) continue;
-    if(uniqueMap.has(key)){
-      const prev = uniqueMap.get(key);
-      uniqueMap.set(key, {
-        ...d,
-        added: (Number(prev.added) || 0) + (Number(d.added) || 0),
-        removed: (Number(prev.removed) || 0) + (Number(d.removed) || 0)
-      });
-    } else {
-      uniqueMap.set(key, { ...d });
-    }
+    if(!groupedMap.has(key)) groupedMap.set(key, []);
+    groupedMap.get(key).push(d);
   }
-  const uniqueDiffs = Array.from(uniqueMap.values());
+  const uniqueDiffs = Array.from(groupedMap.values()).map(group =>
+    group.length === 1 ? { ...group[0] } : mergeFileDiffGroup(group)
+  );
   if(uniqueDiffs.length === 0) return;
 
-  // Store in window.DIFF_STORE
-  window.DIFF_STORE = window.DIFF_STORE || {};
+  // Store merged diffs in window.DIFF_STORE
   for(const d of uniqueDiffs){
     if(d.diff_id) window.DIFF_STORE[d.diff_id] = d;
   }
@@ -629,6 +781,10 @@ document.addEventListener('keydown',function(e){
   const termOv=document.getElementById('terminalModalOverlay');
   if(termOv&&termOv.classList.contains('open')){
     if(e.key==='Escape'){e.preventDefault();closeTerminalDrawer();return;}
+  }
+  const fsWarnOv=document.getElementById('forceSemanticWarnOverlay');
+  if(fsWarnOv&&fsWarnOv.classList.contains('open')){
+    if(e.key==='Escape'){e.preventDefault();closeForceSemanticWarn(false);return;}
   }
   const mindOv=document.getElementById('mindModalOverlay');
   if(mindOv&&mindOv.classList.contains('open')){
@@ -1401,8 +1557,47 @@ async function checkActiveProcessesAndUpdateDot(){
   } catch(e){}
 }
 function escapeHtml(s){return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function showNativeNotify(msg){let n=document.getElementById('nativeNotify');if(!n){n=document.createElement('div');n.id='nativeNotify';n.className='notify';document.body.appendChild(n);}
-n.textContent=msg;n.classList.add('show');setTimeout(()=>n.classList.remove('show'),2200);}
+let _nativeNotifyTimer = null;
+let _nativeNotifyRemaining = 4400;
+let _nativeNotifyDeadline = 0;
+let _nativeNotifyHovering = false;
+
+function scheduleNativeNotifyHide(ms){
+  clearTimeout(_nativeNotifyTimer);
+  _nativeNotifyRemaining = Math.max(800, ms);
+  _nativeNotifyDeadline = Date.now() + _nativeNotifyRemaining;
+  if(_nativeNotifyHovering) return;
+  _nativeNotifyTimer = setTimeout(()=>{
+    const n = document.getElementById('nativeNotify');
+    if(n && !_nativeNotifyHovering) n.classList.remove('show');
+  }, _nativeNotifyRemaining);
+}
+
+function showNativeNotify(msg){
+  let n=document.getElementById('nativeNotify');
+  if(!n){
+    n=document.createElement('div');
+    n.id='nativeNotify';
+    n.className='notify';
+    n.addEventListener('mouseenter', ()=>{
+      _nativeNotifyHovering = true;
+      if(_nativeNotifyDeadline > Date.now()){
+        _nativeNotifyRemaining = Math.max(800, _nativeNotifyDeadline - Date.now());
+      }
+      clearTimeout(_nativeNotifyTimer);
+    });
+    n.addEventListener('mouseleave', ()=>{
+      _nativeNotifyHovering = false;
+      if(n.classList.contains('show')){
+        scheduleNativeNotifyHide(_nativeNotifyRemaining);
+      }
+    });
+    document.body.appendChild(n);
+  }
+  n.textContent=msg;
+  n.classList.add('show');
+  scheduleNativeNotifyHide(4400);
+}
 
 /* ========================================================
    FILE & IMAGE ATTACHMENTS & LIGHTBOX SYSTEM
@@ -1660,7 +1855,7 @@ function onAttachmentContextMenu(e, idx){
     });
     items.push({
       label: tUi('Remove reference'),
-      icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+      icon: animDeleteIconSvg(14),
       action: () => {
         delete att.reference;
         renderAttachmentsTray();
@@ -2024,7 +2219,7 @@ function resetAllDeleteButtonsUI(){
   const isFa = document.body.getAttribute('data-lang') === 'fa';
   document.querySelectorAll('.auto-act-btn.delete-pending').forEach(b => {
     b.classList.remove('delete-pending');
-    b.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+    b.innerHTML = animDeleteIconSvg(12);
     b.title = tUi('Delete');
   });
 }
@@ -2190,17 +2385,17 @@ async function refreshAutomationsList(){
             </button>
             ${(() => {
               const isPendingDel = (_pendingDeleteAutoId === a.id);
-              const delBtnClass = isPendingDel ? 'auto-act-btn delete-pending' : 'auto-act-btn';
+              const delBtnClass = isPendingDel ? 'auto-act-btn auto-del-btn delete-pending' : 'auto-act-btn auto-del-btn';
               const delBtnContent = isPendingDel
                 ? `<span style="font-size:0.68rem;font-weight:700;color:#fff;">${tUi('Confirm?')}</span>`
-                : `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+                : animDeleteIconSvg(12);
               const delBtnTitle = isPendingDel
                 ? tUi('Click again to confirm delete')
                 : tUi('Delete');
               const delEvents = isPendingDel
                 ? `onmouseleave="if(_pendingDeleteAutoId==='${escapeHtml(a.id)}'){if(_pendingDeleteTimer)clearTimeout(_pendingDeleteTimer);_pendingDeleteTimer=setTimeout(cancelDeleteConfirmation,3000);}" onmouseenter="if(_pendingDeleteTimer){clearTimeout(_pendingDeleteTimer);_pendingDeleteTimer=null;}"`
                 : '';
-              return `<button type="button" class="${delBtnClass}" onclick="deleteAutomationItem(this, '${escapeHtml(a.id)}')" title="${delBtnTitle}" style="color:#ef4444;" ${delEvents}>${delBtnContent}</button>`;
+              return `<button type="button" class="${delBtnClass}" onclick="deleteAutomationItem(this, '${escapeHtml(a.id)}')" title="${delBtnTitle}" ${delEvents}>${delBtnContent}</button>`;
             })()}
           </div>
         </div>
@@ -2468,11 +2663,18 @@ async function pollAutomationsStatus(){
 }
 setInterval(pollAutomationsStatus, 2000);
 
-/* ===== Project's Mind: Project Memory & Pending Rules Management ===== */
+function animDeleteIconSvg(size = 14) {
+  return `<svg class="anim-del-icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="anim-del-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="anim-del-body" d="M19 8v12c0 1-1 2-2 2H7c-1 0-2-1-2-2V8"/><line class="anim-del-line" x1="10" y1="11" x2="10" y2="17"/><line class="anim-del-line" x1="14" y1="11" x2="14" y2="17"/></svg>`;
+}
+
+/* ===== Project Management: Project Memory & Pending Rules Management ===== */
 let MIND_STATE = {
   project: '',
   content: '',
-  pending: []
+  pending: [],
+  dreaming_running: false,
+  semantic_search_active: false,
+  force_semantic_search: false
 };
 let _editingMindRuleId = null;
 let _mindToastTimer = null;
@@ -2515,11 +2717,17 @@ async function refreshProjectMindState(){
       MIND_STATE.content = data.content || '';
       MIND_STATE.pending = Array.isArray(data.pending) ? data.pending : [];
       MIND_STATE.dreaming_enabled = !!data.dreaming_enabled;
+      MIND_STATE.dreaming_running = !!(data.dreaming_enabled && data.dreaming_running);
       MIND_STATE.require_approval = (data.require_approval === undefined) ? true : !!data.require_approval;
+      MIND_STATE.semantic_search_active = !!data.semantic_search_active;
+      MIND_STATE.force_semantic_search = !!(data.semantic_search_active && data.force_semantic_search);
       const dChk = document.getElementById('mindDreamingToggle');
       if(dChk) dChk.checked = MIND_STATE.dreaming_enabled;
+      const dSpin = document.getElementById('mindDreamSpinner');
+      if(dSpin) dSpin.style.display = MIND_STATE.dreaming_running ? 'inline-block' : 'none';
       const aChk = document.getElementById('mindRequireApprovalToggle');
       if(aChk) aChk.checked = MIND_STATE.require_approval;
+      syncMindForceSemanticUI();
       if(_editingMindRuleId || _mindNotesEditMode){
         const headerBadge = document.getElementById('mindHeaderBadge');
         if(headerBadge) headerBadge.textContent = String(MIND_STATE.pending.length);
@@ -2572,6 +2780,9 @@ function renderMindUI(){
   if(pendingSec){
     pendingSec.style.display = (MIND_STATE.require_approval === false) ? 'none' : '';
   }
+  const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
 
   // Pending list
   const list = document.getElementById('mindPendingList');
@@ -2848,18 +3059,581 @@ document.getElementById('tabAppearance').classList.toggle('active',tab==='appear
 document.getElementById('tabNotifications').classList.toggle('active',tab==='notifications');
 document.getElementById('tabProviders').classList.toggle('active',tab==='providers');
 if(document.getElementById('tabFeatures')) document.getElementById('tabFeatures').classList.toggle('active',tab==='features');
+if(document.getElementById('tabSkills')) document.getElementById('tabSkills').classList.toggle('active',tab==='skills');
 document.getElementById('tabMcp').classList.toggle('active',tab==='mcp');
 if(document.getElementById('tabNetwork')) document.getElementById('tabNetwork').classList.toggle('active',tab==='network');
 document.getElementById('tabPlatform').classList.toggle('active',tab==='platform');
+if(document.getElementById('tabUpdates')) document.getElementById('tabUpdates').classList.toggle('active',tab==='updates');
 document.getElementById('paneGeneral').classList.toggle('active',tab==='general');
 document.getElementById('paneAppearance').classList.toggle('active',tab==='appearance');
 document.getElementById('paneNotifications').classList.toggle('active',tab==='notifications');
 document.getElementById('paneProviders').classList.toggle('active',tab==='providers');
 if(document.getElementById('paneFeatures')) document.getElementById('paneFeatures').classList.toggle('active',tab==='features');
+if(document.getElementById('paneSkills')) document.getElementById('paneSkills').classList.toggle('active',tab==='skills');
 document.getElementById('paneMcp').classList.toggle('active',tab==='mcp');
 if(document.getElementById('paneNetwork')) document.getElementById('paneNetwork').classList.toggle('active',tab==='network');
 document.getElementById('panePlatform').classList.toggle('active',tab==='platform');
+if(document.getElementById('paneUpdates')) document.getElementById('paneUpdates').classList.toggle('active',tab==='updates');
+if(tab==='skills'){loadSkillsList(false);}
 if(tab==='platform'){fillPlatform();}
+if(tab==='updates'){refreshUpdateStatus();}
+}
+
+/* ===== Agent Skills Management ===== */
+let SKILLS_CACHE = [];
+let SKILL_ATTACHED_FILES = [];
+let SKILL_PENDING_ZIP = null; // { filename, data_base64 }
+let SKILL_SCHEMA_TIMER = null;
+let SKILL_DROP_BOUND = false;
+
+function syncSkillsI18n() {
+  const map = {
+    skillsTabTitle: 'Agent Skills',
+    skillsTabDesc: 'Skills teach Decia reusable workflows via SKILL.md folders. Only enabled skill titles and short descriptions are sent in the system prompt; full instructions load on demand.',
+    skillsDirLabel: 'Skills Folder:',
+    skillsOpenFolderBtn: 'Open Folder',
+    skillsAddBtnText: 'Add Skill',
+    skillsNewBtnText: 'Create Skill',
+    skillsRefreshText: 'Refresh',
+    addSkillModalTitle: 'Add Skill',
+    addSkillDropHint: 'Drop a .zip archive or skill folder containing SKILL.md here',
+    addSkillPickZipBtn: 'Select .zip File',
+    addSkillPwHint: 'This ZIP archive is password-protected. Enter the password to extract it.',
+    addSkillPwLabel: 'Archive Password',
+    addSkillPwCancelBtn: 'Cancel',
+    addSkillPwUnlockBtn: 'Unlock & Import',
+    skillNameLbl: 'Skill Name',
+    skillDescLbl: 'Short Description (used to decide when to load this skill)',
+    skillBodyLbl: 'Instructions (SKILL.md Markdown body)',
+    skillAttachLbl: 'Attached Files (references / scripts)',
+    skillAttachHint: 'Drop text files here or click to attach',
+    skillCancelBtn: 'Cancel',
+    skillSaveBtn: 'Save Skill',
+  };
+  for (const [id, key] of Object.entries(map)) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = tUi(key);
+  }
+}
+
+function bindSkillDropzonesOnce() {
+  if (SKILL_DROP_BOUND) return;
+  SKILL_DROP_BOUND = true;
+
+  const addDz = document.getElementById('addSkillDropzone');
+  if (addDz) {
+    addDz.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); addDz.classList.add('drag-over'); });
+    addDz.addEventListener('dragleave', e => { e.stopPropagation(); addDz.classList.remove('drag-over'); });
+    addDz.addEventListener('drop', async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      addDz.classList.remove('drag-over');
+      await handleAddSkillDrop(e.dataTransfer);
+    });
+  }
+
+  const attDz = document.getElementById('skillAttachDropzone');
+  if (attDz) {
+    attDz.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); attDz.classList.add('drag-over'); });
+    attDz.addEventListener('dragleave', e => { e.stopPropagation(); attDz.classList.remove('drag-over'); });
+    attDz.addEventListener('drop', async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      attDz.classList.remove('drag-over');
+      if (e.dataTransfer && e.dataTransfer.files) {
+        await appendSkillAttachedFiles(Array.from(e.dataTransfer.files));
+      }
+    });
+  }
+
+  ['addSkillModalOverlay', 'createSkillModalOverlay'].forEach(mid => {
+    const ov = document.getElementById(mid);
+    if (ov) {
+      ov.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); });
+      ov.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); });
+    }
+  });
+}
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function togglePwVisibility(btn) {
+  const wrap = btn && btn.closest('.pw-wrap');
+  const inp = wrap ? wrap.querySelector('input') : null;
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.innerHTML = show
+    ? '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+}
+
+function resetPwEye(inputId) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  inp.type = 'password';
+  const btn = inp.closest('.pw-wrap') ? inp.closest('.pw-wrap').querySelector('.pw-eye-btn') : null;
+  if (btn) btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+}
+
+function openAddSkillModal() {
+  syncSkillsI18n();
+  bindSkillDropzonesOnce();
+  SKILL_PENDING_ZIP = null;
+  document.getElementById('addSkillPwBox').style.display = 'none';
+  document.getElementById('addSkillPwInput').value = '';
+  resetPwEye('addSkillPwInput');
+  const st = document.getElementById('addSkillStatusMsg');
+  st.style.display = 'none';
+  st.textContent = '';
+  document.getElementById('addSkillZipInput').value = '';
+  document.getElementById('addSkillModalOverlay').classList.add('open');
+}
+
+function closeAddSkillModal() {
+  document.getElementById('addSkillModalOverlay').classList.remove('open');
+  SKILL_PENDING_ZIP = null;
+}
+
+function setAddSkillError(msg) {
+  const st = document.getElementById('addSkillStatusMsg');
+  if (!st) return;
+  st.textContent = msg || '';
+  st.style.display = msg ? 'block' : 'none';
+}
+
+async function handleAddSkillZipPicked(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  await importSkillZipFile(file, null);
+  input.value = '';
+}
+
+async function readEntryFilesRecursive(entry, prefix, out) {
+  if (entry.isFile) {
+    await new Promise(resolve => {
+      entry.file(async file => {
+        const buf = await file.arrayBuffer();
+        out.push({ path: prefix + file.name, content_base64: arrayBufferToBase64(buf) });
+        resolve();
+      }, () => resolve());
+    });
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    const entries = await new Promise(resolve => {
+      const all = [];
+      const readBatch = () => {
+        reader.readEntries(batch => {
+          if (!batch.length) resolve(all);
+          else { all.push(...batch); readBatch(); }
+        }, () => resolve(all));
+      };
+      readBatch();
+    });
+    for (const child of entries) {
+      await readEntryFilesRecursive(child, prefix + entry.name + '/', out);
+    }
+  }
+}
+
+async function handleAddSkillDrop(dt) {
+  setAddSkillError('');
+  if (!dt) return;
+  const items = dt.items ? Array.from(dt.items) : [];
+  const entries = items.map(it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
+  const dirEntry = entries.find(e => e.isDirectory);
+  if (dirEntry) {
+    const files = [];
+    await readEntryFilesRecursive(dirEntry, '', files);
+    const hasSkillMd = files.some(f => /(^|\/)skill\.md$/i.test(f.path));
+    if (!hasSkillMd) {
+      setAddSkillError(tUi('No SKILL.md found in the dropped folder'));
+      return;
+    }
+    try {
+      const r = await fetch('/api/skills/import_folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_name: dirEntry.name, files })
+      });
+      const d = await r.json();
+      if (d && d.ok) {
+        SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+        renderSkillsList();
+        closeAddSkillModal();
+        showNativeNotify(tUi('Skill imported'));
+      } else {
+        setAddSkillError(tUi((d && d.error) || 'No SKILL.md found inside the imported archive or folder'));
+      }
+    } catch (err) {
+      setAddSkillError(String(err));
+    }
+    return;
+  }
+
+  const file = dt.files && dt.files[0];
+  if (file && /\.zip$/i.test(file.name)) {
+    await importSkillZipFile(file, null);
+  } else {
+    setAddSkillError(tUi('Drop a .zip archive or skill folder containing SKILL.md here'));
+  }
+}
+
+async function importSkillZipFile(file, password) {
+  setAddSkillError('');
+  const buf = await file.arrayBuffer();
+  SKILL_PENDING_ZIP = { filename: file.name, data_base64: arrayBufferToBase64(buf) };
+  await submitPendingSkillZip(password);
+}
+
+async function retryAddSkillWithPassword() {
+  const pw = document.getElementById('addSkillPwInput').value || '';
+  await submitPendingSkillZip(pw);
+}
+
+async function submitPendingSkillZip(password) {
+  if (!SKILL_PENDING_ZIP) return;
+  try {
+    const r = await fetch('/api/skills/import_zip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: SKILL_PENDING_ZIP.filename,
+        data_base64: SKILL_PENDING_ZIP.data_base64,
+        password: password || null
+      })
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+      renderSkillsList();
+      closeAddSkillModal();
+      showNativeNotify(tUi('Skill imported'));
+    } else if (d && d.needs_password) {
+      document.getElementById('addSkillPwBox').style.display = 'block';
+      document.getElementById('addSkillPwInput').focus();
+      if (d.invalid_password) setAddSkillError(tUi('Incorrect ZIP password'));
+    } else {
+      setAddSkillError(tUi((d && d.error) || 'No SKILL.md found inside the imported archive or folder'));
+    }
+  } catch (err) {
+    setAddSkillError(String(err));
+  }
+}
+
+async function loadSkillsList(forceSpin) {
+  syncSkillsI18n();
+  bindSkillDropzonesOnce();
+  const refBtn = document.getElementById('skillsRefreshBtn');
+  if (forceSpin && refBtn) refBtn.classList.add('is-spinning');
+  try {
+    const r = await fetch('/api/skills');
+    const d = await r.json();
+    if (d && d.ok) {
+      SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+      const dirEl = document.getElementById('skillsDirPath');
+      if (dirEl && d.skills_dir) {
+        dirEl.textContent = d.skills_dir;
+        dirEl.title = d.skills_dir;
+      }
+      renderSkillsList();
+    }
+  } catch (e) {} finally {
+    if (refBtn) {
+      setTimeout(() => refBtn.classList.remove('is-spinning'), 250);
+    }
+  }
+}
+
+function renderSkillsList() {
+  const list = document.getElementById('skillsList');
+  if (!list) return;
+  if (!SKILLS_CACHE.length) {
+    list.innerHTML = `<div class="card-box" style="text-align:center;color:var(--text-dim);font-size:.8rem;padding:1.4rem;grid-column:1/-1;">${escapeHtml(tUi('No skills found in the skills folder yet. Drop a skill folder containing SKILL.md here or click Create Skill.'))}</div>`;
+    return;
+  }
+  list.innerHTML = SKILLS_CACHE.map(s => {
+    const badges = [
+      s.is_builtin ? `<span class="badge" style="font-size:.64rem;background:color-mix(in srgb, var(--accent2) 15%, transparent);color:var(--accent2);border-color:color-mix(in srgb, var(--accent2) 30%, transparent);">${escapeHtml(tUi('Built-in'))}</span>` : '',
+      (!s.is_builtin && s.has_scripts) ? '<span class="badge" style="font-size:.64rem;opacity:.85;">scripts/</span>' : '',
+      (!s.is_builtin && s.has_references) ? '<span class="badge" style="font-size:.64rem;opacity:.85;">references/</span>' : ''
+    ].filter(Boolean).join('');
+    const delBtn = !s.is_builtin
+      ? `<button type="button" class="prov-remove" title="${escapeHtml(tUi('Delete'))}" onclick="deleteSkillItem(event, '${escapeHtml(s.id)}')">${animDeleteIconSvg(14)}</button>`
+      : '<span></span>';
+    const editBtn = (!s.is_builtin && s.is_decia_created)
+      ? `<button type="button" class="prov-btn-config" onclick="openSkillEditor('${escapeHtml(s.id)}')"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>${escapeHtml(tUi('Edit'))}</span></button>`
+      : '';
+    return `
+      <div class="prov-card-compact card-box skill-card" data-id="${escapeHtml(s.id)}">
+        <div class="prov-card-header">
+          <div style="display:flex;align-items:center;gap:.48rem;min-width:0;flex:1;">
+            <span class="prov-dot ${s.enabled ? 'on' : ''}"></span>
+            <span class="prov-name" style="font-weight:700;font-size:.86rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</span>
+          </div>
+          <label class="switch" style="flex-shrink:0;" title="${escapeHtml(s.name)}">
+            <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="toggleSkillEnabled('${escapeHtml(s.id)}', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin-top:.32rem;">
+          <code style="font-size:.67rem;opacity:.68;background:rgba(255,255,255,0.05);padding:.1rem .38rem;border-radius:4px;">${escapeHtml(s.id)}${s.is_builtin ? '' : '/'}</code>
+          ${badges}
+        </div>
+        <p class="skill-card-desc" title="${escapeHtml(s.description || '')}">${escapeHtml(s.description || '')}</p>
+        <div class="prov-card-footer">
+          ${delBtn}
+          ${editBtn}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function toggleSkillEnabled(id, enabled) {
+  const card = document.querySelector(`.skill-card[data-id="${id}"]`);
+  if (card) {
+    const dot = card.querySelector('.prov-dot');
+    if (dot) dot.classList.toggle('on', !!enabled);
+  }
+  try {
+    const r = await fetch('/api/skills/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, enabled })
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : SKILLS_CACHE;
+      showNativeNotify(tUi(enabled ? 'Skill enabled' : 'Skill disabled'));
+    }
+  } catch (e) {}
+}
+
+function classifySkillFileSubdir(filename) {
+  return /\.(py|sh|js|ts|ps1|bat|cmd|rb|pl)$/i.test(filename) ? 'scripts' : 'references';
+}
+
+async function handleSkillFilesPicked(input) {
+  if (input && input.files && input.files.length) {
+    await appendSkillAttachedFiles(Array.from(input.files));
+    input.value = '';
+  }
+}
+
+async function appendSkillAttachedFiles(files) {
+  for (const f of files) {
+    if (f.size > 2 * 1024 * 1024) continue;
+    const content = await f.text();
+    const subdir = classifySkillFileSubdir(f.name);
+    const idx = SKILL_ATTACHED_FILES.findIndex(x => x.name === f.name && x.subdir === subdir);
+    if (idx >= 0) {
+      SKILL_ATTACHED_FILES[idx].content = content;
+    } else {
+      SKILL_ATTACHED_FILES.push({ name: f.name, subdir, description: '', content });
+    }
+  }
+  renderSkillAttachedFiles();
+  scheduleSyncSkillSchema();
+}
+
+function renderSkillAttachedFiles() {
+  const wrap = document.getElementById('skillAttachedFilesList');
+  if (!wrap) return;
+  if (!SKILL_ATTACHED_FILES.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.innerHTML = SKILL_ATTACHED_FILES.map((f, idx) => `
+    <div class="skill-file-row" data-idx="${idx}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;">
+        <div style="display:flex;align-items:center;gap:.3rem;min-width:0;">
+          <code style="font-size:.73rem;font-weight:600;">${escapeHtml(f.subdir)}/${escapeHtml(f.name)}</code>
+          <span class="req-star" title="Required">*</span>
+        </div>
+        <button type="button" class="dir-btn" style="padding:.12rem .42rem;font-size:.7rem;color:#ef4444;" onclick="removeSkillAttachedFile(${idx})">✕</button>
+      </div>
+      <textarea rows="2" maxlength="240" placeholder="${escapeHtml(tUi('Required description for this file...'))}" oninput="updateSkillFileDesc(${idx}, this.value, this)">${escapeHtml(f.description || '')}</textarea>
+    </div>
+  `).join('');
+}
+
+function updateSkillFileDesc(idx, val, inpEl) {
+  if (!SKILL_ATTACHED_FILES[idx]) return;
+  SKILL_ATTACHED_FILES[idx].description = val;
+  if (inpEl && inpEl.closest('.skill-file-row')) {
+    inpEl.closest('.skill-file-row').classList.toggle('missing-desc', !val.trim());
+  }
+  scheduleSyncSkillSchema();
+}
+
+function removeSkillAttachedFile(idx) {
+  SKILL_ATTACHED_FILES.splice(idx, 1);
+  renderSkillAttachedFiles();
+  scheduleSyncSkillSchema();
+}
+
+function scheduleSyncSkillSchema() {
+  clearTimeout(SKILL_SCHEMA_TIMER);
+  SKILL_SCHEMA_TIMER = setTimeout(async () => {
+    const bodyEl = document.getElementById('skillEditBody');
+    if (!bodyEl) return;
+    try {
+      const r = await fetch('/api/skills/sync_schema', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: bodyEl.value || '', files: SKILL_ATTACHED_FILES })
+      });
+      const d = await r.json();
+      if (d && d.ok && typeof d.body === 'string') {
+        bodyEl.value = d.body;
+      }
+    } catch (e) {}
+  }, 260);
+}
+
+async function openSkillEditor(id) {
+  syncSkillsI18n();
+  bindSkillDropzonesOnce();
+  const modal = document.getElementById('createSkillModalOverlay');
+  if (!modal) return;
+  const errEl = document.getElementById('createSkillErrMsg');
+  errEl.style.display = 'none';
+  errEl.textContent = '';
+  document.getElementById('createSkillModalTitle').textContent = tUi(id ? 'Edit Skill' : 'Create Skill');
+  document.getElementById('skillEditId').value = id || '';
+  SKILL_ATTACHED_FILES = [];
+
+  if (!id) {
+    document.getElementById('skillEditName').value = '';
+    document.getElementById('skillEditDesc').value = '';
+    document.getElementById('skillEditBody').value =
+      '## Purpose\nDescribe what this skill accomplishes.\n\n## Workflow\n1. Step one\n2. Step two\n\n## Rules & Constraints\n- Key constraints or edge cases';
+    renderSkillAttachedFiles();
+    modal.classList.add('open');
+    document.getElementById('skillEditName').focus();
+    return;
+  }
+
+  try {
+    const r = await fetch('/api/skills/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      document.getElementById('skillEditName').value = d.name || '';
+      document.getElementById('skillEditDesc').value = d.description || '';
+      document.getElementById('skillEditBody').value = d.body || '';
+      SKILL_ATTACHED_FILES = Array.isArray(d.files) ? d.files : [];
+      renderSkillAttachedFiles();
+      modal.classList.add('open');
+    }
+  } catch (e) {}
+}
+
+function closeSkillEditor() {
+  const modal = document.getElementById('createSkillModalOverlay');
+  if (modal) modal.classList.remove('open');
+}
+
+async function saveSkillFromEditor() {
+  const errEl = document.getElementById('createSkillErrMsg');
+  errEl.style.display = 'none';
+  const id = (document.getElementById('skillEditId').value || '').trim();
+  const name = (document.getElementById('skillEditName').value || '').trim();
+  const description = (document.getElementById('skillEditDesc').value || '').trim();
+  const body = document.getElementById('skillEditBody').value || '';
+
+  if (!name) {
+    errEl.textContent = tUi('Skill name is required');
+    errEl.style.display = 'block';
+    return;
+  }
+  let missingIdx = -1;
+  SKILL_ATTACHED_FILES.forEach((f, idx) => {
+    const row = document.querySelector(`#skillAttachedFilesList .skill-file-row[data-idx="${idx}"]`);
+    const empty = !(f.description || '').trim();
+    if (row) row.classList.toggle('missing-desc', empty);
+    if (empty && missingIdx < 0) missingIdx = idx;
+  });
+  if (missingIdx >= 0) {
+    errEl.textContent = tUi('Please enter a description for every attached file');
+    errEl.style.display = 'block';
+    return;
+  }
+
+  try {
+    const r = await fetch('/api/skills/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: id || null,
+        name,
+        description,
+        body,
+        files: SKILL_ATTACHED_FILES
+      })
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+      closeSkillEditor();
+      renderSkillsList();
+      showNativeNotify(tUi('Skill saved'));
+    } else {
+      errEl.textContent = (d && d.error) || 'Save failed';
+      errEl.style.display = 'block';
+    }
+  } catch (e) {
+    errEl.textContent = String(e);
+    errEl.style.display = 'block';
+  }
+}
+
+async function deleteSkillItem(ev, id) {
+  const btn = ev.currentTarget;
+  ev.stopPropagation();
+  if (btn.dataset.arm !== '1') {
+    btn.dataset.arm = '1';
+    btn.classList.add('armed');
+    btn.textContent = tUi('Confirm delete?');
+    setTimeout(() => {
+      if (btn.dataset.arm === '1') {
+        delete btn.dataset.arm;
+        btn.classList.remove('armed');
+        btn.innerHTML = animDeleteIconSvg(14);
+      }
+    }, 3800);
+    return;
+  }
+  try {
+    const r = await fetch('/api/skills/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+      renderSkillsList();
+      showNativeNotify(tUi('Skill deleted'));
+    }
+  } catch (e) {}
+}
+
+async function openSkillsFolder() {
+  try {
+    await fetch('/api/skills/open_dir', { method: 'POST' });
+  } catch (e) {}
 }
 
 /* ===== MCP Servers Management ===== */
@@ -3027,28 +3801,198 @@ function toggleMcpEnabled(ev, id) {
   });
 }
 
+let _editingMcpId = null;
+
 function addMcpServer() {
-  collectAllMcpFromDom();
-  const newId = 'mcp_' + Date.now().toString(36);
-  MCP_SERVERS.push({
-    id: newId,
-    name: '',
-    transport: 'stdio',
-    command: '',
-    args: [],
-    url: '',
-    enabled: false
+  openMcpModal(null);
+}
+
+function openMcpModal(editId) {
+  _editingMcpId = editId || null;
+  const existing = _editingMcpId ? MCP_SERVERS.find(x => x.id === _editingMcpId) : null;
+  const isEdit = !!existing;
+
+  document.getElementById('mcpModalTitle').textContent = tUi(isEdit ? 'Edit MCP Server' : 'Add MCP Server');
+  document.getElementById('mcpModalNameLbl').textContent = tUi('MCP Name');
+  document.getElementById('mcpModalTransportLbl').textContent = tUi('Transport');
+  document.getElementById('mcpModalCmdLbl').textContent = tUi('Command');
+  document.getElementById('mcpModalArgsLbl').textContent = tUi('Arguments (optional)');
+  document.getElementById('mcpModalUrlLbl').textContent = tUi('Server URL');
+  document.getElementById('mcpModalCancelBtn').textContent = tUi('Cancel');
+  document.getElementById('mcpModalSaveBtn').textContent = tUi('Save MCP Server');
+
+  const nameInp = document.getElementById('mcpModalNameInput');
+  const cmdInp = document.getElementById('mcpModalCmdInput');
+  const argsInp = document.getElementById('mcpModalArgsInput');
+  const urlInp = document.getElementById('mcpModalUrlInput');
+  const errEl = document.getElementById('mcpModalErrMsg');
+  const statusEl = document.getElementById('mcpModalProbeStatus');
+  const toolsEl = document.getElementById('mcpModalToolsArea');
+
+  nameInp.value = existing ? (existing.name || '') : '';
+  const trans = existing && existing.transport === 'sse' ? 'sse' : 'stdio';
+  cmdInp.value = existing ? (existing.command || '') : '';
+  argsInp.value = existing ? (Array.isArray(existing.args) ? existing.args.join(' ') : (existing.args || '')) : '';
+  urlInp.value = existing ? (existing.url || '') : '';
+  onMcpModalTransportChange(trans);
+
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (statusEl) statusEl.innerHTML = '';
+  if (toolsEl) { toolsEl.style.display = 'none'; toolsEl.innerHTML = ''; }
+
+  const ov = document.getElementById('mcpModalOverlay');
+  if (ov) ov.classList.add('open');
+  setTimeout(() => nameInp.focus(), 40);
+}
+
+function closeMcpModal() {
+  const wrap = document.getElementById('mcpModalTransWrap');
+  if (wrap) wrap.classList.remove('open');
+  const ov = document.getElementById('mcpModalOverlay');
+  if (ov) ov.classList.remove('open');
+  _editingMcpId = null;
+}
+
+function toggleMcpModalTransMenu(ev) {
+  ev.stopPropagation();
+  const wrap = document.getElementById('mcpModalTransWrap');
+  if (!wrap) return;
+  const opening = !wrap.classList.contains('open');
+  document.querySelectorAll('.decia-select-wrap.open').forEach(w => {
+    if (w !== wrap) w.classList.remove('open');
   });
-  MCP_OPEN = newId;
-  renderMcpServers();
-  setTimeout(() => {
-    const el = document.querySelector(`.mcp-card[data-id="${newId}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      const nameInp = el.querySelector('.mcp-name-input');
-      if (nameInp) nameInp.focus();
+  wrap.classList.toggle('open', opening);
+}
+
+function selectMcpModalTransport(ev, val) {
+  if (ev) ev.stopPropagation();
+  const wrap = document.getElementById('mcpModalTransWrap');
+  if (wrap) wrap.classList.remove('open');
+  onMcpModalTransportChange(val);
+}
+
+function onMcpModalTransportChange(val) {
+  const isStdio = (val !== 'sse');
+  const norm = isStdio ? 'stdio' : 'sse';
+  const valEl = document.getElementById('mcpModalTransportVal');
+  const lblEl = document.getElementById('mcpModalTransLabel');
+  const pop = document.getElementById('mcpModalTransPop');
+  if (valEl) valEl.value = norm;
+  if (lblEl) lblEl.textContent = isStdio ? 'stdio (Local CLI command)' : 'Streamable HTTP / SSE (Remote endpoint)';
+  if (pop) {
+    pop.querySelectorAll('.decia-select-opt').forEach(btn => {
+      btn.classList.toggle('selected', btn.dataset.val === norm);
+    });
+  }
+  const stdioEl = document.getElementById('mcpModalStdioFields');
+  const sseEl = document.getElementById('mcpModalSseFields');
+  if (stdioEl) stdioEl.style.display = isStdio ? '' : 'none';
+  if (sseEl) sseEl.style.display = isStdio ? 'none' : '';
+}
+
+function buildMcpPayloadFromModal() {
+  const name = (document.getElementById('mcpModalNameInput').value || '').trim();
+  const valEl = document.getElementById('mcpModalTransportVal');
+  const transport = (valEl ? valEl.value : '') || 'stdio';
+  const command = (document.getElementById('mcpModalCmdInput').value || '').trim();
+  const args = parseMcpArgs(document.getElementById('mcpModalArgsInput').value || '');
+  const url = (document.getElementById('mcpModalUrlInput').value || '').trim();
+  return { name, transport, command, args, url };
+}
+
+function probeMcpInModal() {
+  const cfg = buildMcpPayloadFromModal();
+  const errEl = document.getElementById('mcpModalErrMsg');
+  const isStdio = (cfg.transport !== 'sse');
+  if ((isStdio && !cfg.command) || (!isStdio && !cfg.url)) {
+    if (errEl) {
+      errEl.textContent = tUi(isStdio ? 'Command is required for stdio' : 'Server URL is required for HTTP/SSE');
+      errEl.style.display = 'block';
     }
-  }, 60);
+    return;
+  }
+  if (errEl) errEl.style.display = 'none';
+
+  const btn = document.getElementById('mcpModalProbeBtn');
+  const statusEl = document.getElementById('mcpModalProbeStatus');
+  const toolsEl = document.getElementById('mcpModalToolsArea');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.innerHTML = '<span style="color:var(--accent);">Testing connection…</span>';
+
+  fetch('/api/mcp/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg)
+  })
+  .then(r => r.json())
+  .then(res => {
+    if (btn) btn.disabled = false;
+    if (res.ok) {
+      if (statusEl) statusEl.innerHTML = '<span style="color:#7ee787;font-weight:600;">✓ Connected</span> (' + res.tools_count + ' tools)';
+      if (toolsEl) {
+        toolsEl.style.display = 'block';
+        if (res.tools && res.tools.length) {
+          toolsEl.innerHTML = '<div style="color:var(--text-dim);margin-bottom:.3rem;">Available Tools (' + res.tools.length + '):</div><div style="display:flex;flex-wrap:wrap;gap:.3rem;">' +
+            res.tools.map(t => '<span style="background:rgba(255,255,255,0.08);padding:.15rem .45rem;border-radius:3px;font-family:monospace;font-size:.7rem;color:var(--text);">' + escapeHtml(t) + '</span>').join('') +
+            '</div>';
+        } else {
+          toolsEl.innerHTML = '<span style="color:var(--text-dim);">Server connected, but 0 tools were advertised.</span>';
+        }
+      }
+    } else {
+      if (statusEl) statusEl.innerHTML = '<span style="color:#f85149;font-weight:600;">✗ Failed:</span> ' + escapeHtml(res.error || 'Connection error');
+      if (toolsEl) toolsEl.style.display = 'none';
+    }
+  })
+  .catch(err => {
+    if (btn) btn.disabled = false;
+    if (statusEl) statusEl.innerHTML = '<span style="color:#f85149;">Network error</span>';
+  });
+}
+
+function saveMcpFromModal() {
+  const errEl = document.getElementById('mcpModalErrMsg');
+  const payload = buildMcpPayloadFromModal();
+  const isStdio = (payload.transport !== 'sse');
+
+  if (!payload.name) {
+    errEl.textContent = tUi('MCP name is required');
+    errEl.style.display = 'block';
+    document.getElementById('mcpModalNameInput').focus();
+    return;
+  }
+  if (isStdio && !payload.command) {
+    errEl.textContent = tUi('Command is required for stdio');
+    errEl.style.display = 'block';
+    document.getElementById('mcpModalCmdInput').focus();
+    return;
+  }
+  if (!isStdio && !payload.url) {
+    errEl.textContent = tUi('Server URL is required for HTTP/SSE');
+    errEl.style.display = 'block';
+    document.getElementById('mcpModalUrlInput').focus();
+    return;
+  }
+  errEl.style.display = 'none';
+
+  if (_editingMcpId) {
+    const idx = MCP_SERVERS.findIndex(x => x.id === _editingMcpId);
+    if (idx >= 0) {
+      MCP_SERVERS[idx] = { ...MCP_SERVERS[idx], ...payload };
+    }
+  } else {
+    MCP_SERVERS.push({
+      id: 'mcp_' + Date.now().toString(36),
+      ...payload,
+      enabled: true
+    });
+  }
+
+  closeMcpModal();
+  renderMcpServers();
+  persistCurrentSettingsSilently(() => {
+    showNativeNotify(tUi('MCP server saved'));
+  });
 }
 
 function removeMcpServer(ev, id) {
@@ -3057,12 +4001,12 @@ function removeMcpServer(ev, id) {
   if (btn.dataset.arm !== '1') {
     btn.dataset.arm = '1';
     btn.classList.add('armed');
-    btn.innerHTML = '<span lang-en>Confirm remove?</span><span lang-fa>تأیید حذف؟</span>';
+    btn.textContent = tUi('Confirm delete?');
     setTimeout(() => {
       if (btn.dataset.arm === '1') {
         delete btn.dataset.arm;
         btn.classList.remove('armed');
-        btn.innerHTML = '<span lang-en>Remove</span><span lang-fa>حذف</span>';
+        btn.innerHTML = animDeleteIconSvg(14);
       }
     }, 3800);
     return;
@@ -3081,113 +4025,61 @@ function renderMcpServers() {
   const list = document.getElementById('mcpServerList');
   if (!list) return;
   if (!MCP_SERVERS.length) {
-    list.innerHTML = '<div class="card-box" style="text-align:center;color:var(--text-dim);font-size:.8rem;padding:1.4rem;"><span lang-en>No MCP servers configured — click “Add MCP Server” above to connect one.</span><span lang-fa>هیچ سرور MCP ثبت نشده است — برای اتصال، دکمه‌ی «افزودن سرور MCP» در بالا را بزنید.</span></div>';
+    list.innerHTML = '<div class="card-box" style="text-align:center;color:var(--text-dim);font-size:.8rem;padding:1.4rem;grid-column:1/-1;"><span lang-en>No MCP servers configured — click “Add MCP Server” above to connect one.</span><span lang-fa>هیچ سرور MCP ثبت نشده است — برای اتصال، دکمه‌ی «افزودن سرور MCP» در بالا را بزنید.</span></div>';
     return;
   }
-
-  const isFa = document.body.getAttribute('data-lang') === 'fa';
 
   list.innerHTML = MCP_SERVERS.map(s => {
     const isStdio = (s.transport !== 'sse');
     const argsStr = Array.isArray(s.args) ? s.args.join(' ') : (s.args || '');
-    const isOpen = (MCP_OPEN === s.id);
     const valid = isMcpValid(s);
     const isLive = !!(s.enabled !== false && valid);
     const tipText = tUi(valid ? 'Enable / disable server' : (isStdio ? 'Enter name and command first' : 'Enter name and URL first'));
 
+    const metaChips = isStdio
+      ? `
+        <div class="prov-meta-chip">
+          <span class="chip-lbl">${escapeHtml(tUi('Command'))}</span>
+          <span class="chip-val ${s.command ? 'active-role' : ''}" style="font-family:monospace;" title="${escapeHtml(s.command || '')}">${escapeHtml(s.command || '—')}</span>
+        </div>
+        <div class="prov-meta-chip">
+          <span class="chip-lbl">${escapeHtml(tUi('Arguments (optional)'))}</span>
+          <span class="chip-val" style="font-family:monospace;" title="${escapeHtml(argsStr)}">${escapeHtml(argsStr || '—')}</span>
+        </div>
+      `
+      : `
+        <div class="prov-meta-chip" style="grid-column:1/-1;">
+          <span class="chip-lbl">${escapeHtml(tUi('Server URL'))}</span>
+          <span class="chip-val ${s.url ? 'active-role' : ''}" style="font-family:monospace;" title="${escapeHtml(s.url || '')}">${escapeHtml(s.url || '—')}</span>
+        </div>
+      `;
+
     return `
-      <div class="card-box mcp-card ${isOpen ? 'open' : ''}" data-id="${s.id}" style="margin-bottom:0.85rem;padding:0;overflow:hidden;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.025);border-radius:0.85rem;">
-        <div class="mcp-fold-head" onclick="toggleMcpCard('${s.id}')" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.85rem 1.15rem;cursor:pointer;user-select:none;transition:background 0.15s;">
-          <div style="display:flex;align-items:center;gap:0.6rem;min-width:0;flex:1;">
-            <span class="prov-arrow" style="transition:transform .18s;transform:${isOpen ? 'rotate(90deg)' : 'none'};flex-shrink:0;">▶</span>
+      <div class="prov-card-compact card-box mcp-card" data-id="${escapeHtml(s.id)}">
+        <div class="prov-card-header">
+          <div style="display:flex;align-items:center;gap:.48rem;min-width:0;flex:1;">
             <span class="prov-dot ${isLive ? 'on' : ''}" title="${isLive ? 'Active' : 'Inactive'}"></span>
-            <span class="mcp-head-title" style="font-weight:700;font-size:0.88rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(s.name || tUi('New MCP Server'))}</span>
-            <span style="font-size:0.7rem;color:var(--text-dim);background:rgba(255,255,255,0.06);padding:0.12rem 0.45rem;border-radius:4px;font-family:monospace;flex-shrink:0;">${escapeHtml(s.transport || 'stdio')}</span>
+            <span class="prov-name" style="font-weight:700;font-size:.88rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(s.name || '')}">${escapeHtml(s.name || tUi('New MCP Server'))}</span>
+            <span style="font-size:.66rem;color:var(--text-dim);background:rgba(255,255,255,0.06);padding:.1rem .4rem;border-radius:4px;font-family:monospace;flex-shrink:0;">${escapeHtml(s.transport || 'stdio')}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:0.85rem;flex-shrink:0;" onclick="event.stopPropagation()">
-            <label class="mcp-enabled-label" style="display:flex;align-items:center;gap:0.5rem;cursor:${valid ? 'pointer' : 'not-allowed'};user-select:none;opacity:${valid ? '1' : '0.45'};" title="${tipText}">
-              <span class="switch"><input type="checkbox" class="mcp-enabled-chk" ${s.enabled !== false && valid ? 'checked' : ''} ${!valid ? 'disabled' : ''} onchange="toggleMcpEnabled(event, '${s.id}')"><span class="slider"></span></span>
-              <span style="font-size:0.8rem;font-weight:600;"><span lang-en>Enabled</span><span lang-fa>فعال</span></span>
-            </label>
-            <button type="button" class="prov-remove" onclick="removeMcpServer(event,'${s.id}')"><span lang-en>Remove</span><span lang-fa>حذف</span></button>
-          </div>
+          <label class="switch mcp-enabled-label" style="flex-shrink:0;cursor:${valid ? 'pointer' : 'not-allowed'};opacity:${valid ? '1' : '0.45'};" title="${escapeHtml(tipText)}">
+            <input type="checkbox" class="mcp-enabled-chk" ${isLive ? 'checked' : ''} ${!valid ? 'disabled' : ''} onchange="toggleMcpEnabled(event, '${escapeHtml(s.id)}')">
+            <span class="slider"></span>
+          </label>
         </div>
 
-        <div class="mcp-fold-body" style="display:${isOpen ? 'block' : 'none'};padding:1rem 1.25rem 1.25rem;border-top:1px solid rgba(255,255,255,0.06);">
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:0.85rem;margin-bottom:0.85rem;">
-            <div class="field" style="margin-top:0;">
-              <label class="opt-title" style="font-size:0.76rem;font-weight:600;color:var(--text-dim);">
-                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-                <span><span lang-en>MCP Name:</span><span lang-fa>نام سرور MCP:</span></span>
-              </label>
-              <input type="text" class="mcp-name-input" value="${escapeHtml(s.name)}" placeholder="e.g. SQLite, Filesystem, UI Kit" style="width:100%;padding:0.42rem 0.65rem;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.1);border-radius:0.5rem;color:var(--text);font-size:0.84rem;" oninput="updateMcpServer('${s.id}')">
-            </div>
-
-            <div class="field" style="margin-top:0;">
-              <label class="opt-title" style="font-size:0.76rem;font-weight:600;color:var(--text-dim);">
-                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M12 2v6"/><path d="M7 6v4a5 5 0 0 0 10 0V6"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M12 15v7"/></svg>
-                <span><span lang-en>Transport:</span><span lang-fa>نوع ترنسپورت:</span></span>
-              </label>
-              <div class="proj-menu-wrap mcp-trans-wrap" id="mcpTransWrap-${s.id}" style="margin:0;width:100%;height:34px;position:relative;">
-                <input type="hidden" class="mcp-transport-val" id="mcpTransVal-${s.id}" value="${s.transport || 'stdio'}">
-                <button type="button" class="proj-btn mcp-trans-btn" id="mcpTransBtn-${s.id}" onclick="toggleMcpTransMenu(event, '${s.id}')" style="height:34px;width:100%;display:flex;justify-content:space-between;padding:0 0.85rem;font-size:0.8rem;border-radius:0.5rem;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.1);">
-                  <span class="proj-label" id="mcpTransLabel-${s.id}" style="max-width:none;">${isStdio ? 'stdio (Local CLI command)' : 'Streamable HTTP / SSE (Remote endpoint)'}</span>
-                  <svg class="proj-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;opacity:0.6;"><polyline points="6 9 12 15 18 9"/></svg>
-                </button>
-                <div class="proj-pop mcp-trans-pop" id="mcpTransPop-${s.id}" style="width:100%;padding:0.4rem;top:calc(100% + 5px);left:0;right:0;z-index:200;">
-                  <button type="button" class="proj-item ${isStdio ? 'selected' : ''}" onclick="selectMcpTransport(event, '${s.id}', 'stdio')">
-                    <span class="proj-item-name">stdio (Local CLI command)</span>
-                    <span class="proj-check">✓</span>
-                  </button>
-                  <button type="button" class="proj-item ${!isStdio ? 'selected' : ''}" onclick="selectMcpTransport(event, '${s.id}', 'sse')">
-                    <span class="proj-item-name">Streamable HTTP / SSE (Remote endpoint)</span>
-                    <span class="proj-check">✓</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="mcp-stdio-fields" id="mcpStdio-${s.id}" style="display:${isStdio ? 'block' : 'none'};">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:0.85rem;">
-              <div class="field" style="margin-top:0;">
-                <label class="opt-title" style="font-size:0.75rem;color:var(--text-dim);">
-                  <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-                  <span><span lang-en>Command (binary / script)</span><span lang-fa>دستور اجرایی (دستور یا باینری)</span></span>
-                </label>
-                <input type="text" class="mcp-cmd-input" value="${escapeHtml(s.command || '')}" placeholder="e.g. npx, uvx, python3, node" style="width:100%;padding:0.42rem 0.65rem;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.1);border-radius:0.5rem;color:var(--text);font-family:monospace;font-size:0.8rem;" oninput="updateMcpServer('${s.id}')">
-              </div>
-              <div class="field" style="margin-top:0;">
-                <label class="opt-title" style="font-size:0.75rem;color:var(--text-dim);">
-                  <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                  <span><span lang-en>Arguments (space-separated)</span><span lang-fa>آرگومان‌ها (با فاصله)</span></span>
-                </label>
-                <input type="text" class="mcp-args-input" value="${escapeHtml(argsStr)}" placeholder="-y @modelcontextprotocol/server-filesystem /path" style="width:100%;padding:0.42rem 0.65rem;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.1);border-radius:0.5rem;color:var(--text);font-family:monospace;font-size:0.8rem;" oninput="updateMcpServer('${s.id}')">
-              </div>
-            </div>
-          </div>
-
-          <div class="mcp-sse-fields" id="mcpSse-${s.id}" style="display:${!isStdio ? 'block' : 'none'};">
-            <div class="field" style="margin-top:0;">
-              <label class="opt-title" style="font-size:0.75rem;color:var(--text-dim);">
-                <svg class="opt-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                <span><span lang-en>Server URL (Streamable HTTP / SSE endpoint)</span><span lang-fa>آدرس URL سرور (Streamable HTTP / SSE)</span></span>
-              </label>
-              <input type="text" class="mcp-url-input" value="${escapeHtml(s.url || '')}" placeholder="https://mcp-server.example.com or http://localhost:8000/sse" style="width:100%;padding:0.42rem 0.65rem;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.1);border-radius:0.5rem;color:var(--text);font-family:monospace;font-size:0.8rem;" oninput="updateMcpServer('${s.id}')">
-            </div>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid rgba(255,255,255,0.06);flex-wrap:wrap;">
-            <button type="button" class="link-btn" id="mcpProbeBtn-${s.id}" onclick="probeMcp('${s.id}')" style="font-size:0.78rem;">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-              <span lang-en>Probe Server</span><span lang-fa>بررسی اتصال (Probe)</span>
-            </button>
-            <div id="mcpProbeStatus-${s.id}" style="font-size:0.78rem;color:var(--text-dim);"></div>
-          </div>
-          <div id="mcpToolsArea-${s.id}" style="margin-top:0.6rem;display:none;background:rgba(0,0,0,0.25);padding:0.65rem 0.85rem;border-radius:0.5rem;font-size:0.76rem;border:1px solid rgba(255,255,255,0.06);"></div>
+        <div class="prov-card-badges-grid" style="margin-top:.65rem;">
+          ${metaChips}
         </div>
-      </div>
-    `;
+
+        <div class="prov-card-footer">
+          <button type="button" class="prov-remove" title="${escapeHtml(tUi('Delete'))}" onclick="removeMcpServer(event,'${escapeHtml(s.id)}')">${animDeleteIconSvg(14)}</button>
+          <button type="button" class="prov-btn-config" onclick="openMcpModal('${escapeHtml(s.id)}')">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>${escapeHtml(tUi('Settings'))}</span>
+          </button>
+        </div>
+      </div>`;
   }).join('');
 }
 
@@ -4272,6 +5164,42 @@ function initChatSearchListeners() {
         return;
       }
 
+      const whatsNewM = document.getElementById('whatsNewModal');
+      if (whatsNewM && whatsNewM.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeWhatsNewModal();
+        return;
+      }
+      const updateChkM = document.getElementById('updateCheckModal');
+      if (updateChkM && updateChkM.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeUpdateCheckModal();
+        return;
+      }
+      const mcpM = document.getElementById('mcpModalOverlay');
+      if (mcpM && mcpM.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMcpModal();
+        return;
+      }
+      const addSkillM = document.getElementById('addSkillModalOverlay');
+      if (addSkillM && addSkillM.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAddSkillModal();
+        return;
+      }
+      const createSkillM = document.getElementById('createSkillModalOverlay');
+      if (createSkillM && createSkillM.classList.contains('open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSkillEditor();
+        return;
+      }
+
       const modal = document.getElementById('modal');
       if (modal && modal.classList.contains('open')) {
         closeModal();
@@ -4368,10 +5296,11 @@ function onChatModelNameClick(e){
     const isCur = !!p.active_llm;
     const iconSvg = isCur
       ? '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>'
-      : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg>';
+      : '';
     return {
       label: mdl + (pName ? (' · ' + pName) : ''),
       icon: iconSvg,
+      active: isCur,
       action: () => {
         if (isCur) return;
         PSTATE.providers.forEach(o => { o.active_llm = (o.id === p.id); });
@@ -4383,8 +5312,11 @@ function onChatModelNameClick(e){
   });
 
   const el = document.getElementById('chatActiveModelName');
-  const rect = el ? el.getBoundingClientRect() : { left: e.clientX, top: e.clientY };
-  showDeciaContextMenu(items, rect.left, Math.max(12, rect.top - 10));
+  const rect = el ? el.getBoundingClientRect() : { left: e.clientX, top: e.clientY, width: 0 };
+  const clickX = (e && typeof e.clientX === 'number' && e.clientX > 0)
+    ? e.clientX
+    : (rect.left + (rect.width || 0) / 2);
+  showDeciaContextMenu(items, clickX, rect.top, { alignAbove: true, centerX: true });
 }
 
 function onModelInputFocus(id, role){
@@ -4440,8 +5372,8 @@ function removeProvider(ev,id){
   ev.stopPropagation();
   if(btn.dataset.arm!=='1'){
     btn.dataset.arm='1';btn.classList.add('armed');
-    btn.innerHTML='<span lang-en>Confirm remove?</span><span lang-fa>تأیید حذف؟</span>';
-    setTimeout(()=>{if(btn.dataset.arm==='1'){delete btn.dataset.arm;btn.classList.remove('armed');btn.innerHTML='<span lang-en>Remove</span><span lang-fa>حذف</span>';}},3800);
+    btn.textContent = tUi('Confirm delete?');
+    setTimeout(()=>{if(btn.dataset.arm==='1'){delete btn.dataset.arm;btn.classList.remove('armed');btn.innerHTML=animDeleteIconSvg(14);}},3800);
     return;
   }
   PSTATE.providers=PSTATE.providers.filter(x=>x.id!==id);
@@ -4527,6 +5459,7 @@ function updateAutoNamingDropdown(savedVal){
   } else {
     sel.value = '';
   }
+  if (typeof syncDeciaSelect === 'function') syncDeciaSelect(sel);
 }
 
 function onAutoNamingModelChange(val){
@@ -4586,9 +5519,7 @@ function provCard(id){
   h+='  </div>';
   h+='</div>';
   h+='<div class="prov-card-footer">';
-  h+='  <button type="button" class="prov-remove" onclick="removeProvider(event,\''+id+'\')">';
-  h+='    <span>'+tUi('Remove')+'</span>';
-  h+='  </button>';
+  h+='  <button type="button" class="prov-remove" title="'+escAttr(tUi('Delete'))+'" onclick="removeProvider(event,\''+id+'\')">'+animDeleteIconSvg(14)+'</button>';
   h+='  <button type="button" class="prov-btn-config" onclick="openProviderConfigModal(\''+id+'\', false)">';
   h+='    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
   h+='    <span>'+tUi('Settings')+'</span>';
@@ -4648,7 +5579,7 @@ function openProviderConfigModal(id, isNew){
       + '<svg class="opt-icon" style="width:14px;height:14px;" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3M18.5 4.5l3 3"/></svg>'
       + '<span>' + tUi(keyReq ? 'API Key (Required)' : (r.optionalKey ? 'API Key (Optional)' : 'API Key')) + '</span>'
       + (p.key_set ? (' <span style="font-size:.72rem;color:#10b981;font-weight:600;margin-inline-start:.4rem;">✓ ' + tUi('Configured') + '</span>') : '')
-      + '</label><input id="pcm-key" name="pcm_key_' + id + '" type="password" placeholder="' + (p.key_set ? tUi('Enter new key to replace…') : tUi('Enter provider API key…')) + '" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-form-type="other" aria-autocomplete="none" />'
+      + '</label><div class="pw-wrap"><input id="pcm-key" name="pcm_key_' + id + '" type="password" placeholder="' + (p.key_set ? tUi('Enter new key to replace…') : tUi('Enter provider API key…')) + '" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-form-type="other" aria-autocomplete="none" /><button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>'
       + '<p class="field-tip hint" style="font-size:0.72rem;color:var(--text-dim);opacity:0.75;margin-top:0.35rem;margin-bottom:0;line-height:1.45;font-weight:400;">' + tUi('Key is stored encrypted locally and never transmitted elsewhere.') + '</p></div>';
   }
 
@@ -6542,7 +7473,7 @@ function hideDeciaContextMenu(){
   }, 110);
 }
 
-function showDeciaContextMenu(items, x, y){
+function showDeciaContextMenu(items, x, y, opts){
   let menu = document.getElementById('deciaContextMenu');
   if(!menu){
     menu = document.createElement('div');
@@ -6557,7 +7488,7 @@ function showDeciaContextMenu(items, x, y){
   items.forEach(it => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'decia-ctx-item';
+    btn.className = 'decia-ctx-item' + (it.active ? ' selected' : '');
     btn.innerHTML = (it.icon || '') + '<span>' + escapeHtml(it.label) + '</span>';
     btn.addEventListener('click', e => {
       e.stopPropagation();
@@ -6573,10 +7504,16 @@ function showDeciaContextMenu(items, x, y){
 
   const menuW = menu.offsetWidth || 185;
   const menuH = menu.offsetHeight || 120;
+  if(opts && opts.centerX){
+    x = Math.round(x - menuW / 2);
+  }
   if(x + menuW > window.innerWidth - 10){
     x = Math.max(10, window.innerWidth - menuW - 10);
   }
-  if(y + menuH > window.innerHeight - 10){
+  if(x < 10) x = 10;
+  if(opts && opts.alignAbove){
+    y = Math.max(10, y - menuH - 8);
+  } else if(y + menuH > window.innerHeight - 10){
     y = Math.max(10, window.innerHeight - menuH - 10);
   }
 
@@ -7695,7 +8632,18 @@ function isFileDrag(e) {
   return false;
 }
 
+function isSettingsOrSkillModalOpen() {
+  const m = document.getElementById('modal');
+  if (m && m.classList.contains('open')) return true;
+  return !!document.querySelector('.skill-modal-overlay.open');
+}
+
 window.addEventListener('dragenter', e => {
+  if (isSettingsOrSkillModalOpen()) {
+    const composeCol = document.getElementById('composeCol');
+    if (composeCol) composeCol.classList.remove('drag-over');
+    return;
+  }
   if (isBrowserActiveOrTarget(e) || !isFileDrag(e)) return;
   e.preventDefault();
   const composeCol = document.getElementById('composeCol');
@@ -7703,6 +8651,15 @@ window.addEventListener('dragenter', e => {
 });
 
 window.addEventListener('dragover', e => {
+  if (isSettingsOrSkillModalOpen()) {
+    const composeCol = document.getElementById('composeCol');
+    if (composeCol) composeCol.classList.remove('drag-over');
+    if (!e.target || !e.target.closest || (!e.target.closest('.skill-dropzone') && !e.target.closest('.prov-drop-target'))) {
+      e.preventDefault();
+      if (e.dataTransfer) { try { e.dataTransfer.dropEffect = 'none'; } catch(err) {} }
+    }
+    return;
+  }
   if (isBrowserActiveOrTarget(e) || !isFileDrag(e)) {
     if(e.dataTransfer && isBrowserActiveOrTarget(e)){
       e.preventDefault();
@@ -7732,6 +8689,12 @@ window.addEventListener('dragleave', e => {
 window.addEventListener('drop', e => {
   const composeCol = document.getElementById('composeCol');
   if(composeCol) composeCol.classList.remove('drag-over');
+  if (isSettingsOrSkillModalOpen()) {
+    if (!e.target || !e.target.closest || !e.target.closest('.skill-dropzone')) {
+      e.preventDefault();
+    }
+    return;
+  }
   if (isBrowserActiveOrTarget(e) || !isFileDrag(e)) {
     return;
   }
@@ -10598,6 +11561,8 @@ if(!a.querySelector('.txt') && !a._connPaused){
   agentDots(a,false);
   a.querySelectorAll('.subtask-spinner').forEach(sp=>sp.remove());
   a.querySelectorAll('.subagent-card.running').forEach(c=>{c.classList.remove('running');c.classList.add('failed');});
+  const durMs = a.dataset.t0 ? Math.max(0, Date.now() - Number(a.dataset.t0)) : 0;
+  collapseAgentFlow(a, durMs, 'Stopped');
   agentAppendReply(a,'Stream ended unexpectedly');
 }
 }).catch(e=>{
@@ -10884,7 +11849,7 @@ const SLASH_COMMANDS = [
     usage: '/clear',
     descEn: 'Clear messages in current session',
     descFa: 'پاکسازی پیام‌های سشن فعلی',
-    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
+    icon: animDeleteIconSvg(16)
   },
   {
     cmd: '/archive',
@@ -11948,6 +12913,7 @@ function collectCurrentSettingsObject() {
     browser_automation_enabled: (document.getElementById('browserAutomationToggle') ? document.getElementById('browserAutomationToggle').checked : false),
     prevent_sleep: (document.getElementById('preventSleepToggle') ? document.getElementById('preventSleepToggle').checked : false),
     keep_in_tray: (document.getElementById('keepInTrayToggle') ? document.getElementById('keepInTrayToggle').checked : false),
+    auto_update_enabled: (document.getElementById('autoUpdateToggle') ? document.getElementById('autoUpdateToggle').checked : false),
     touch_pan: panEl ? panEl.checked : true,
     thinking_effort: (document.getElementById('chatEffortSelect') ? document.getElementById('chatEffortSelect').value : 'medium'),
     auto_naming_model: (document.getElementById('autoNamingModelSelect') ? document.getElementById('autoNamingModelSelect').value : ''),
@@ -12264,6 +13230,8 @@ if(baChk) baChk.checked = baVal;
 if(wsChk) wsChk.checked = wsVal;
 updateBrowserTabVisibility(baVal);
 const psChk=document.getElementById('preventSleepToggle');
+const auChk=document.getElementById('autoUpdateToggle');
+if(auChk){auChk.checked=!!s.auto_update_enabled;syncSwitchStatusLabels(auChk.closest('label'));}
 if(psChk) psChk.checked = (s.prevent_sleep==null)?false:!!s.prevent_sleep;
 const kitChk=document.getElementById('keepInTrayToggle');
 const isDesk = isDesktopApp();
@@ -12458,7 +13426,7 @@ function renderProjectList() {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'proj-item' + (p === PROJ_STATE.current ? ' selected' : '');
-    item.innerHTML = '<span class="proj-item-name">' + p + '</span><span class="proj-check">✓</span>';
+    item.innerHTML = '<span class="proj-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="proj-item-name">' + escapeHtml(p) + '</span>';
     item.onclick = (e) => {
       e.stopPropagation();
       selectProject(p);
@@ -13192,7 +14160,7 @@ function renderSessions(highlightId){
       purgeBtn.type='button';
       purgeBtn.className='sess-arch-purge-btn';
       purgeBtn.innerHTML='<span><span lang-en>Delete all archived permanently</span><span lang-fa>حذف دائم تمامی آرشیوها</span></span>'
-        +'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+        +animDeleteIconSvg(14);
       purgeBtn.onclick=(e2)=>{e2.stopPropagation();openPurgeArchivedModal(arch.length);};
       det.appendChild(purgeBtn);
       el.appendChild(det);
@@ -14665,7 +15633,7 @@ function initDeciaContextMenu(){
         });
         items.push({
           label: t('Clear', 'پاک کردن'),
-          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+          icon: animDeleteIconSvg(14),
           action: () => {
             composeText.innerHTML = '';
             composeText.dispatchEvent(new Event('input', { bubbles: true }));
@@ -14736,7 +15704,7 @@ function initDeciaContextMenu(){
         if(!inputEl.readOnly && !inputEl.disabled){
           items.push({
             label: t('Clear', 'پاک کردن'),
-            icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+            icon: animDeleteIconSvg(14),
             action: () => {
               inputEl.value = '';
               inputEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -15655,9 +16623,15 @@ function renderSemanticToast(st) {
   _semanticLastState = st;
   const toast = document.getElementById('semanticDownloadToast');
   const chk = document.getElementById('vectorSemanticToggle');
+  const semActive = Boolean(st && st.enabled && st.installed);
   if (chk) {
-    chk.checked = Boolean(st && st.enabled && st.installed);
+    chk.checked = semActive;
     syncSwitchStatusLabels(chk.closest('label'));
+  }
+  if (typeof MIND_STATE !== 'undefined') {
+    MIND_STATE.semantic_search_active = semActive;
+    if (!semActive) MIND_STATE.force_semantic_search = false;
+    if (typeof syncMindForceSemanticUI === 'function') syncMindForceSemanticUI();
   }
   if (!toast || !st) return;
 
@@ -15746,7 +16720,10 @@ async function refreshSemanticStatus() {
 
 async function onVectorSemanticToggleChange(chk) {
   if (!chk) return;
-  if (!chk.checked) {
+    if (!chk.checked) {
+    MIND_STATE.semantic_search_active = false;
+    MIND_STATE.force_semantic_search = false;
+    if (typeof syncMindForceSemanticUI === 'function') syncMindForceSemanticUI();
     try {
       const r = await fetch('/api/semantic/toggle', {
         method: 'POST',
@@ -16118,12 +17095,148 @@ async function saveMindNotesEdit() {
   renderMindUI();
 }
 
+let _forceSemanticTimer = null;
+
+function syncMindForceSemanticUI() {
+  const fChk = document.getElementById('mindForceSemanticToggle');
+  const card = document.getElementById('mindForceSemanticCard');
+  const hint = document.getElementById('mindForceSemanticHint');
+  const active = !!MIND_STATE.semantic_search_active;
+  if (fChk) {
+    fChk.disabled = !active;
+    fChk.checked = active && !!MIND_STATE.force_semantic_search;
+  }
+  if (card) card.classList.toggle('is-disabled', !active);
+  if (hint) hint.style.display = active ? 'none' : '';
+}
+
+function getMindProjectParams() {
+  const sid = (typeof SESS !== 'undefined' && SESS && SESS.id) ? SESS.id : '';
+  const proj = MIND_STATE.project || ((typeof PROJ_STATE !== 'undefined' && PROJ_STATE && PROJ_STATE.current) ? PROJ_STATE.current : '');
+  return { session_id: sid, project: proj };
+}
+
+async function onMindForceSemanticChange(chk) {
+  if (!chk) return;
+  if (!MIND_STATE.semantic_search_active) {
+    chk.checked = false;
+    const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+    return;
+  }
+  const want = !!chk.checked;
+  const { session_id, project } = getMindProjectParams();
+  if (!want) {
+    MIND_STATE.force_semantic_search = false;
+    try {
+      await fetch('/api/projects/mind/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project, session_id, force_semantic_search: false })
+      });
+    } catch (_) {}
+    const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+    return;
+  }
+
+  try {
+    const r = await fetch('/api/projects/mind/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, session_id, force_semantic_search: true, confirmed: false })
+    });
+    const data = await r.json();
+    if (data && data.needs_confirmation) {
+      chk.checked = false;
+      MIND_STATE.force_semantic_search = false;
+      const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+      openForceSemanticWarn();
+      return;
+    }
+    MIND_STATE.semantic_search_active = !!(data && data.semantic_search_active);
+    MIND_STATE.force_semantic_search = !!(data && data.force_semantic_search);
+  } catch (_) {
+    MIND_STATE.force_semantic_search = false;
+  }
+  const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+}
+
+function openForceSemanticWarn() {
+  const ov = document.getElementById('forceSemanticWarnOverlay');
+  const confirmBtn = document.getElementById('forceSemanticConfirmBtn');
+  if (!ov || !confirmBtn) return;
+  if (_forceSemanticTimer) {
+    clearInterval(_forceSemanticTimer);
+    _forceSemanticTimer = null;
+  }
+  let secs = 5;
+  const updateBtnLabel = () => {
+    const base = tUi('Confirm');
+    const txt = secs > 0 ? `${base} (${secs}s)` : base;
+    confirmBtn.textContent = txt;
+    confirmBtn.disabled = secs > 0;
+  };
+  updateBtnLabel();
+  ov.classList.add('open');
+  _forceSemanticTimer = setInterval(() => {
+    secs -= 1;
+    if (secs <= 0) {
+      secs = 0;
+      clearInterval(_forceSemanticTimer);
+      _forceSemanticTimer = null;
+    }
+    updateBtnLabel();
+  }, 1000);
+}
+
+async function closeForceSemanticWarn(confirmed) {
+  if (_forceSemanticTimer) {
+    clearInterval(_forceSemanticTimer);
+    _forceSemanticTimer = null;
+  }
+  const ov = document.getElementById('forceSemanticWarnOverlay');
+  if (ov) ov.classList.remove('open');
+  if (!confirmed) {
+    MIND_STATE.force_semantic_search = false;
+    const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+    return;
+  }
+  const { session_id, project } = getMindProjectParams();
+  try {
+    const r = await fetch('/api/projects/mind/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, session_id, force_semantic_search: true, confirmed: true })
+    });
+    const data = await r.json();
+    MIND_STATE.semantic_search_active = !!(data && data.semantic_search_active);
+    MIND_STATE.force_semantic_search = !!(data && data.force_semantic_search);
+  } catch (_) {
+    MIND_STATE.force_semantic_search = false;
+  }
+  const dSpin = document.getElementById('mindDreamSpinner');
+  if(dSpin) dSpin.style.display = (MIND_STATE.dreaming_enabled && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
+  syncMindForceSemanticUI();
+}
+
 async function saveMindModalSettings() {
   const dChk = document.getElementById('mindDreamingToggle');
   const aChk = document.getElementById('mindRequireApprovalToggle');
   const dreaming = dChk ? !!dChk.checked : false;
   const reqApp = aChk ? !!aChk.checked : true;
   MIND_STATE.dreaming_enabled = dreaming;
+  if (!dreaming) MIND_STATE.dreaming_running = false;
+  const dSpin = document.getElementById('mindDreamSpinner');
+  if (dSpin) dSpin.style.display = (dreaming && MIND_STATE.dreaming_running) ? 'inline-block' : 'none';
   MIND_STATE.require_approval = reqApp;
   const pendingSec = document.getElementById('mindPendingSection');
   if (pendingSec) pendingSec.style.display = reqApp ? '' : 'none';
@@ -16298,6 +17411,275 @@ function switchModelFromRateLimit() {
   if (typeof openModal === 'function') openModal();
   if (typeof switchTab === 'function') switchTab('providers');
 }
+
+// ── Unified Custom Dropdown (.decia-select) for <select class="auto-select"> ──
+function syncDeciaSelect(sel) {
+  if (!sel || !sel._deciaWrap) return;
+  const wrap = sel._deciaWrap;
+  const lbl = wrap.querySelector('.decia-select-label');
+  const menu = wrap.querySelector('.decia-select-menu');
+  if (!lbl || !menu) return;
+
+  const opts = Array.from(sel.options || []);
+  const activeOpt = opts.find(o => o.value === sel.value) || opts[sel.selectedIndex] || opts[0];
+  lbl.textContent = activeOpt ? activeOpt.textContent : '';
+
+  menu.innerHTML = '';
+  opts.forEach(o => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'decia-select-opt' + (o.value === sel.value ? ' selected' : '');
+    btn.innerHTML = `<span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="decia-select-opt-text">${escapeHtml(o.textContent || '')}</span>`;
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      wrap.classList.remove('open');
+      if (sel.value !== o.value) {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      syncDeciaSelect(sel);
+    };
+    menu.appendChild(btn);
+  });
+}
+
+function initDeciaSelect(sel) {
+  if (!sel || sel._deciaWrap) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'decia-select-wrap';
+  if (sel.style.width) wrap.style.width = sel.style.width;
+  if (sel.style.maxWidth) wrap.style.maxWidth = sel.style.maxWidth;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'decia-select-btn';
+  if (sel.style.height) btn.style.height = sel.style.height;
+  btn.innerHTML = `<span class="decia-select-label"></span><svg class="decia-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  btn.onclick = (ev) => {
+    ev.stopPropagation();
+    const opening = !wrap.classList.contains('open');
+    document.querySelectorAll('.decia-select-wrap.open').forEach(w => {
+      if (w !== wrap) w.classList.remove('open');
+    });
+    if (opening) syncDeciaSelect(sel);
+    wrap.classList.toggle('open', opening);
+  };
+
+  const menu = document.createElement('div');
+  menu.className = 'decia-select-menu';
+
+  wrap.appendChild(btn);
+  wrap.appendChild(menu);
+
+  sel.style.display = 'none';
+  sel.parentNode.insertBefore(wrap, sel.nextSibling);
+  sel._deciaWrap = wrap;
+
+  sel.addEventListener('change', () => syncDeciaSelect(sel));
+  if (typeof MutationObserver !== 'undefined') {
+    const obs = new MutationObserver(() => syncDeciaSelect(sel));
+    obs.observe(sel, { childList: true, subtree: true });
+  }
+  syncDeciaSelect(sel);
+}
+
+function initDeciaSelects() {
+  document.querySelectorAll('select.auto-select').forEach(initDeciaSelect);
+}
+
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('.decia-select-wrap.open').forEach(w => {
+    if (!w.contains(e.target)) w.classList.remove('open');
+  });
+});
+
+initDeciaSelects();
+
+// ── App Updater & Release Notes Manager ─────────────────────────────────────
+let _updatePollTimer = null;
+let _updateLastState = null;
+
+function renderUpdateToasts(st) {
+  _updateLastState = st;
+  const verEl = document.getElementById('updateCurrentVerText');
+  if (verEl && st && st.current_version) {
+    verEl.textContent = 'v' + st.current_version;
+  }
+  const auChk = document.getElementById('autoUpdateToggle');
+  if (auChk && st && st.auto_update_enabled !== undefined) {
+    auChk.checked = !!st.auto_update_enabled;
+    syncSwitchStatusLabels(auChk.closest('label'));
+  }
+
+  const dlToast = document.getElementById('updateDownloadToast');
+  const restartToast = document.getElementById('updateRestartToast');
+  if (!st) return;
+
+  if (dlToast) {
+    if (st.downloading || st.paused) {
+      dlToast.style.display = 'block';
+      const pct = Math.min(100, Math.max(0, Math.round(st.progress_pct || 0)));
+      const pctEl = document.getElementById('updateDlPct');
+      const bytesEl = document.getElementById('updateDlBytes');
+      const barEl = document.getElementById('updateDlBar');
+      const lblEl = document.getElementById('updateDlLabel');
+      const pauseIcon = document.getElementById('updateDlPauseIcon');
+      const pauseText = document.getElementById('updateDlPauseText');
+
+      if (pctEl) pctEl.textContent = pct + '%';
+      if (bytesEl) bytesEl.textContent = formatBytesMB(st.downloaded_bytes) + (st.total_bytes ? (' / ' + formatBytesMB(st.total_bytes)) : '');
+      if (barEl) barEl.style.width = pct + '%';
+      if (lblEl) {
+        lblEl.textContent = tUi(st.paused ? 'Update paused' : 'Downloading update');
+      }
+      if (pauseIcon && pauseText) {
+        if (st.paused) {
+          pauseIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+          pauseText.textContent = tUi('Resume');
+        } else {
+          pauseIcon.innerHTML = '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+          pauseText.textContent = tUi('Pause');
+        }
+      }
+    } else {
+      dlToast.style.display = 'none';
+    }
+  }
+
+  if (restartToast) {
+    const showRestart = (st.ready_to_restart && !st.downloading);
+    restartToast.style.display = showRestart ? 'flex' : 'none';
+    const restartMsgEl = document.getElementById('updateRestartMsg');
+    if (restartMsgEl && showRestart) {
+      restartMsgEl.textContent = tUi(st.update_install_incomplete
+        ? 'Update installation was not completed. Restart to install.'
+        : 'Update downloaded. Restart to install.');
+    }
+  }
+
+  if (st.downloading && !_updatePollTimer) {
+    _updatePollTimer = setInterval(refreshUpdateStatus, 1000);
+  } else if (!st.downloading && _updatePollTimer) {
+    clearInterval(_updatePollTimer);
+    _updatePollTimer = null;
+  }
+
+  if (st.whats_new && st.whats_new.version) {
+    openWhatsNewModal(st.whats_new);
+  }
+}
+
+async function refreshUpdateStatus() {
+  try {
+    const r = await fetch('/api/update/status', { cache: 'no-store' });
+    if (!r.ok) return;
+    const st = await r.json();
+    renderUpdateToasts(st);
+  } catch (_) {}
+}
+
+function onAutoUpdateToggleChange(chk) {
+  if (!chk) return;
+  syncSwitchStatusLabels(chk.closest('label'));
+  if (typeof autoSaveSettings === 'function') autoSaveSettings(true);
+}
+
+async function openUpdateCheckModal() {
+  const modal = document.getElementById('updateCheckModal');
+  const statusEl = document.getElementById('updateCheckStatusText');
+  const metaEl = document.getElementById('updateCheckMetaText');
+  const dlWrap = document.getElementById('updateCheckDownloadWrap');
+
+  showNativeNotify(tUi('Checking for updates...'));
+
+  try {
+    const r = await fetch('/api/update/check', { method: 'POST' });
+    const d = await r.json();
+    if (d && d.status) renderUpdateToasts(d.status);
+    if (!d || !d.ok) {
+      showNativeNotify(tUi('Check failed. Please try again later.'));
+      return;
+    }
+    const st = d.status || {};
+    if (d.update_available && st.available_version) {
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color:var(--accent);font-weight:700;">${escapeHtml(tUi('New version available'))}: v${escapeHtml(st.available_version)}</span>`;
+      }
+      if (metaEl) {
+        if (st.available_size_bytes > 0) {
+          metaEl.textContent = formatBytesMB(st.available_size_bytes);
+          metaEl.style.display = 'block';
+        } else {
+          metaEl.style.display = 'none';
+        }
+      }
+      if (dlWrap) {
+        dlWrap.style.display = (!st.ready_to_restart && !st.downloading) ? 'flex' : 'none';
+      }
+      if (modal) modal.classList.add('open');
+    } else {
+      showNativeNotify(`${tUi('Decia is up to date')} (v${st.current_version || ''})`);
+    }
+  } catch (_) {
+    showNativeNotify(tUi('Check failed. Please try again later.'));
+  }
+}
+
+function closeUpdateCheckModal() {
+  const modal = document.getElementById('updateCheckModal');
+  if (modal) modal.classList.remove('open');
+}
+
+async function startUpdateDownloadFromModal() {
+  closeUpdateCheckModal();
+  try {
+    const r = await fetch('/api/update/download/start', { method: 'POST' });
+    if (r.ok) renderUpdateToasts(await r.json());
+  } catch (_) {}
+}
+
+async function togglePauseUpdateDownload() {
+  if (!_updateLastState) return;
+  const endpoint = _updateLastState.paused ? '/api/update/download/resume' : '/api/update/download/pause';
+  try {
+    const r = await fetch(endpoint, { method: 'POST' });
+    if (r.ok) renderUpdateToasts(await r.json());
+  } catch (_) {}
+}
+
+async function cancelUpdateDownload() {
+  try {
+    const r = await fetch('/api/update/download/cancel', { method: 'POST' });
+    if (r.ok) renderUpdateToasts(await r.json());
+  } catch (_) {}
+}
+
+async function restartToInstallUpdate() {
+  try {
+    await fetch('/api/update/restart', { method: 'POST' });
+  } catch (_) {}
+}
+
+function openWhatsNewModal(info) {
+  const modal = document.getElementById('whatsNewModal');
+  const titleEl = document.getElementById('whatsNewTitle');
+  const bodyEl = document.getElementById('whatsNewBody');
+  if (!modal || !bodyEl) return;
+  if (titleEl) {
+    titleEl.textContent = `${tUi("What's New in Decia")} (v${info.version})`;
+  }
+  const notes = (info.notes || '').trim();
+  bodyEl.textContent = notes ? notes : `${tUi('Updated to version')} v${info.version}`;
+  modal.classList.add('open');
+  fetch('/api/update/whats_new_ack', { method: 'POST' }).catch(() => {});
+}
+
+function closeWhatsNewModal() {
+  const modal = document.getElementById('whatsNewModal');
+  if (modal) modal.classList.remove('open');
+}
+
+setTimeout(refreshUpdateStatus, 1200);
 
 function triggerRateLimitRetry(optSid) {
   const sid = optSid || ((typeof SESS !== 'undefined' && SESS && SESS.id) ? SESS.id : '');
