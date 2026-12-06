@@ -43,6 +43,10 @@ jobs:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04' && (github.event_name == 'push' || !inputs.windows_only)
@@ -52,7 +56,9 @@ jobs:
 
       - name: Install Tauri CLI
         if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
-        run: cargo install tauri-cli --version "^2" --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
 
       - name: Build Tauri Desktop Bundle (macOS & Linux)
         if: matrix.platform != 'windows-latest' && (github.event_name == 'push' || !inputs.windows_only)

@@ -8,6 +8,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "github.com/janlou",
     "targets": ["nsis", "dmg", "app", "deb", "appimage"],
     "icon": [
       "icons/32x32.png",
