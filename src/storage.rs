@@ -716,6 +716,8 @@ pub fn create_http_client_builder() -> reqwest::ClientBuilder {
 
 pub fn create_http_client() -> reqwest::Client {
     create_http_client_builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(180))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }

@@ -18,6 +18,10 @@ pub struct SkillInfo {
     pub is_decia_created: bool,
     #[serde(default)]
     pub is_builtin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_mcp_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_mcp_name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -344,6 +348,8 @@ pub fn list_skills() -> Vec<SkillInfo> {
             has_references: b.has_references,
             is_decia_created: false,
             is_builtin: true,
+            linked_mcp_id: None,
+            linked_mcp_name: None,
         });
     }
 
@@ -372,6 +378,12 @@ pub fn list_skills() -> Vec<SkillInfo> {
         let enabled = !disabled.contains(&folder_name);
         let has_scripts = path.join("scripts").is_dir();
         let has_references = path.join("references").is_dir();
+        let linked_mcp = settings.mcp_servers.as_ref().and_then(|list| {
+            list.iter().find(|m| {
+                m.linked_skill.as_deref() == Some(folder_name.as_str())
+                    || (m.id == "forma" && folder_name == "forma")
+            })
+        });
         out.push(SkillInfo {
             id: folder_name,
             name,
@@ -382,6 +394,8 @@ pub fn list_skills() -> Vec<SkillInfo> {
             has_references,
             is_decia_created,
             is_builtin: false,
+            linked_mcp_id: linked_mcp.map(|m| m.id.clone()),
+            linked_mcp_name: linked_mcp.map(|m| m.name.clone()),
         });
     }
 
@@ -906,14 +920,43 @@ pub async fn skills_delete_handler(Json(req): Json<SkillIdReq>) -> Json<serde_js
         }
     }
     let mut settings = crate::storage::read_settings();
+    let mut settings_dirty = false;
     if let Some(mut disabled) = settings.disabled_skills.take() {
+        let before = disabled.len();
         disabled.retain(|x| x != &req.id);
+        let after = disabled.len();
         settings.disabled_skills = if disabled.is_empty() { None } else { Some(disabled) };
+        if after != before {
+            settings_dirty = true;
+        }
+    }
+    let mut deleted_mcp_id: Option<String> = None;
+    if let Some(mut servers) = settings.mcp_servers.take() {
+        let mut remaining = Vec::with_capacity(servers.len());
+        for m in servers.drain(..) {
+            let is_linked = m.linked_skill.as_deref() == Some(req.id.as_str())
+                || (m.id == "forma" && req.id == "forma");
+            if is_linked {
+                deleted_mcp_id = Some(m.id.clone());
+                let ext_dir = crate::mcp_store::external_mcps_dir().join(&m.id);
+                if ext_dir.exists() {
+                    let _ = fs::remove_dir_all(&ext_dir);
+                }
+                settings_dirty = true;
+            } else {
+                remaining.push(m);
+            }
+        }
+        settings.mcp_servers = Some(remaining);
+    }
+    if settings_dirty {
         crate::storage::write_settings(&settings);
     }
+    let list = list_skills();
     Json(serde_json::json!({
         "ok": true,
-        "skills": list_skills(),
+        "skills": list,
+        "deleted_mcp_id": deleted_mcp_id
     }))
 }
 

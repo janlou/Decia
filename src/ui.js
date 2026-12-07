@@ -2499,9 +2499,8 @@ async function syncActiveSessionEvents(sessionId){
           if(!workingBubble._seenEvents) workingBubble._seenEvents = new Set();
           const interEvents = evs.slice(lastUserMsgIdx + 1);
           interEvents.forEach((iev, ievIdx) => {
-            const k = iev.ts ? String(iev.ts) : (iev.ev + '_' + ievIdx);
-            if(iev.ev && !workingBubble._seenEvents.has(k)){
-              workingBubble._seenEvents.add(k);
+            const k = getAgentEventKey(iev, ievIdx);
+            if(iev.ev && k && !workingBubble._seenEvents.has(k)){
               handleAgentEvent(workingBubble, iev, true);
             }
           });
@@ -2991,6 +2990,10 @@ function closeModal(){
   }
 }
 const SUPPORTED_LANGS=['en','fa','zh','es','de','fr','ru'];
+function checkIconSvg(sz = 13) {
+  return `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>`;
+}
+
 function tUi(enText,vars){
   const lang=(typeof currentLang!=='undefined'&&currentLang)?currentLang:(document.body.getAttribute('data-lang')||'en');
   const dicts=(typeof window!=='undefined'&&window.DECIA_I18N)?window.DECIA_I18N:null;
@@ -3093,10 +3096,12 @@ function syncSkillsI18n() {
     skillsDirLabel: 'Skills Folder:',
     skillsOpenFolderBtn: 'Open Folder',
     skillsAddBtnText: 'Add Skill',
-    skillsNewBtnText: 'Create Skill',
+    skillTabLblAdd: 'Add Skill',
+    skillTabLblCreate: 'Create Skill',
     skillsRefreshText: 'Refresh',
     addSkillModalTitle: 'Add Skill',
-    addSkillDropHint: 'Drop a .zip archive or skill folder containing SKILL.md here',
+    addSkillIntroText: 'Import an existing skill package (.zip archive or folder containing SKILL.md). Encrypted ZIP archives are also supported.',
+    addSkillDropHint: 'Drop .zip file or folder here',
     addSkillPickZipBtn: 'Select .zip File',
     addSkillPwHint: 'This ZIP archive is password-protected. Enter the password to extract it.',
     addSkillPwLabel: 'Archive Password',
@@ -3184,6 +3189,70 @@ function resetPwEye(inputId) {
   if (btn) btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 }
 
+function switchSkillModalTab(tab) {
+  const isAdd = tab === 'add';
+  const bAdd = document.getElementById('skillTabBtnAdd');
+  const bCreate = document.getElementById('skillTabBtnCreate');
+  const pAdd = document.getElementById('skillTabPaneAdd');
+  const pCreate = document.getElementById('skillTabPaneCreate');
+  if (bAdd) bAdd.classList.toggle('active', isAdd);
+  if (bCreate) bCreate.classList.toggle('active', !isAdd);
+  if (pAdd) pAdd.classList.toggle('active', isAdd);
+  if (pCreate) pCreate.classList.toggle('active', !isAdd);
+  const titleEl = document.getElementById('addSkillModalTitle');
+  if (titleEl && !(document.getElementById('skillModalBox') && document.getElementById('skillModalBox').classList.contains('is-edit'))) {
+    titleEl.textContent = tUi(isAdd ? 'Add Skill' : 'Create Skill');
+  }
+  if (!isAdd) {
+    setTimeout(() => {
+      const inp = document.getElementById('skillEditName');
+      if (inp) inp.focus();
+    }, 30);
+  }
+}
+
+let _skillCreateDraft = null;
+
+function saveSkillCreateDraftIfNeeded() {
+  const editIdEl = document.getElementById('skillEditId');
+  if (editIdEl && editIdEl.value.trim()) return;
+  const nEl = document.getElementById('skillEditName');
+  const dEl = document.getElementById('skillEditDesc');
+  const bEl = document.getElementById('skillEditBody');
+  if (!nEl || !dEl || !bEl) return;
+  _skillCreateDraft = {
+    name: nEl.value || '',
+    description: dEl.value || '',
+    body: bEl.value || '',
+    files: Array.isArray(SKILL_ATTACHED_FILES) ? SKILL_ATTACHED_FILES.map(f => ({ ...f })) : []
+  };
+}
+
+function resetSkillCreateFields() {
+  const errEl = document.getElementById('createSkillErrMsg');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const idEl = document.getElementById('skillEditId');
+  if (idEl) idEl.value = '';
+  const nEl = document.getElementById('skillEditName');
+  const dEl = document.getElementById('skillEditDesc');
+  const bEl = document.getElementById('skillEditBody');
+  if (bEl) bEl.style.height = '';
+  if (_skillCreateDraft) {
+    if (nEl) nEl.value = _skillCreateDraft.name || '';
+    if (dEl) dEl.value = _skillCreateDraft.description || '';
+    if (bEl) bEl.value = _skillCreateDraft.body || '';
+    SKILL_ATTACHED_FILES = Array.isArray(_skillCreateDraft.files) ? _skillCreateDraft.files.map(f => ({ ...f })) : [];
+  } else {
+    SKILL_ATTACHED_FILES = [];
+    if (nEl) nEl.value = '';
+    if (dEl) dEl.value = '';
+    if (bEl) {
+      bEl.value = '## Purpose\nDescribe what this skill accomplishes.\n\n## Workflow\n1. Step one\n2. Step two\n\n## Rules & Constraints\n- Key constraints or edge cases';
+    }
+  }
+  renderSkillAttachedFiles();
+}
+
 function openAddSkillModal() {
   syncSkillsI18n();
   bindSkillDropzonesOnce();
@@ -3195,12 +3264,30 @@ function openAddSkillModal() {
   st.style.display = 'none';
   st.textContent = '';
   document.getElementById('addSkillZipInput').value = '';
+  resetSkillCreateFields();
+  const box = document.getElementById('skillModalBox');
+  if (box) box.classList.remove('is-edit');
+  switchSkillModalTab('add');
   document.getElementById('addSkillModalOverlay').classList.add('open');
 }
 
 function closeAddSkillModal() {
+  saveSkillCreateDraftIfNeeded();
+  const bEl = document.getElementById('skillEditBody');
+  if (bEl) bEl.style.height = '';
   document.getElementById('addSkillModalOverlay').classList.remove('open');
   SKILL_PENDING_ZIP = null;
+}
+
+function cancelSkillEditor() {
+  const editIdEl = document.getElementById('skillEditId');
+  if (!editIdEl || !editIdEl.value.trim()) {
+    _skillCreateDraft = null;
+  }
+  const bEl = document.getElementById('skillEditBody');
+  if (bEl) bEl.style.height = '';
+  const modal = document.getElementById('addSkillModalOverlay');
+  if (modal) modal.classList.remove('open');
 }
 
 function setAddSkillError(msg) {
@@ -3502,26 +3589,26 @@ function scheduleSyncSkillSchema() {
 async function openSkillEditor(id) {
   syncSkillsI18n();
   bindSkillDropzonesOnce();
-  const modal = document.getElementById('createSkillModalOverlay');
+  const modal = document.getElementById('addSkillModalOverlay');
   if (!modal) return;
+  const box = document.getElementById('skillModalBox');
+  if (box) box.classList.toggle('is-edit', !!id);
   const errEl = document.getElementById('createSkillErrMsg');
   errEl.style.display = 'none';
   errEl.textContent = '';
-  document.getElementById('createSkillModalTitle').textContent = tUi(id ? 'Edit Skill' : 'Create Skill');
+  const titleEl = document.getElementById('addSkillModalTitle');
+  if (titleEl) titleEl.textContent = tUi(id ? 'Edit Skill' : 'Create Skill');
   document.getElementById('skillEditId').value = id || '';
   SKILL_ATTACHED_FILES = [];
 
   if (!id) {
-    document.getElementById('skillEditName').value = '';
-    document.getElementById('skillEditDesc').value = '';
-    document.getElementById('skillEditBody').value =
-      '## Purpose\nDescribe what this skill accomplishes.\n\n## Workflow\n1. Step one\n2. Step two\n\n## Rules & Constraints\n- Key constraints or edge cases';
-    renderSkillAttachedFiles();
+    resetSkillCreateFields();
+    switchSkillModalTab('create');
     modal.classList.add('open');
-    document.getElementById('skillEditName').focus();
     return;
   }
 
+  switchSkillModalTab('create');
   try {
     const r = await fetch('/api/skills/get', {
       method: 'POST',
@@ -3541,7 +3628,10 @@ async function openSkillEditor(id) {
 }
 
 function closeSkillEditor() {
-  const modal = document.getElementById('createSkillModalOverlay');
+  saveSkillCreateDraftIfNeeded();
+  const bEl = document.getElementById('skillEditBody');
+  if (bEl) bEl.style.height = '';
+  const modal = document.getElementById('addSkillModalOverlay');
   if (modal) modal.classList.remove('open');
 }
 
@@ -3585,8 +3675,12 @@ async function saveSkillFromEditor() {
     });
     const d = await r.json();
     if (d && d.ok) {
+      if (!id) _skillCreateDraft = null;
+      const bEl = document.getElementById('skillEditBody');
+      if (bEl) bEl.style.height = '';
       SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
-      closeSkillEditor();
+      const modal = document.getElementById('addSkillModalOverlay');
+      if (modal) modal.classList.remove('open');
       renderSkillsList();
       showNativeNotify(tUi('Skill saved'));
     } else {
@@ -3602,6 +3696,36 @@ async function saveSkillFromEditor() {
 async function deleteSkillItem(ev, id) {
   const btn = ev.currentTarget;
   ev.stopPropagation();
+  const skillObj = (SKILLS_CACHE || []).find(s => s.id === id);
+  if (skillObj && skillObj.linked_mcp_id) {
+    openDepDeleteModal({
+      itemName: skillObj.name || id,
+      depName: skillObj.linked_mcp_name || skillObj.linked_mcp_id,
+      depSectionEn: 'MCP Servers',
+      depSectionFa: 'سرورهای MCP',
+      onConfirm: async () => {
+        try {
+          const r = await fetch('/api/skills/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id })
+          });
+          const d = await r.json();
+          if (d && d.ok) {
+            SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
+            renderSkillsList();
+            if (d.deleted_mcp_id) {
+              MCP_SERVERS = (MCP_SERVERS || []).filter(x => x.id !== d.deleted_mcp_id);
+              renderMcpServers();
+              if (typeof loadRecommendedMcps === 'function') loadRecommendedMcps();
+            }
+            showNativeNotify(tUi('Skill deleted'));
+          }
+        } catch (e) {}
+      }
+    });
+    return;
+  }
   if (btn.dataset.arm !== '1') {
     btn.dataset.arm = '1';
     btn.classList.add('armed');
@@ -3625,6 +3749,11 @@ async function deleteSkillItem(ev, id) {
     if (d && d.ok) {
       SKILLS_CACHE = Array.isArray(d.skills) ? d.skills : [];
       renderSkillsList();
+      if (d.deleted_mcp_id) {
+        MCP_SERVERS = (MCP_SERVERS || []).filter(x => x.id !== d.deleted_mcp_id);
+        renderMcpServers();
+        if (typeof loadRecommendedMcps === 'function') loadRecommendedMcps();
+      }
       showNativeNotify(tUi('Skill deleted'));
     }
   } catch (e) {}
@@ -3807,21 +3936,239 @@ function addMcpServer() {
   openMcpModal(null);
 }
 
+let _recMcpItems = [];
+let _recMcpUpdates = {};
+let _recMcpChecking = false;
+let _recMcpBusy = {};
+let _recMcpDlState = null;
+let _recMcpDlPollTimer = null;
+
+function formatMcpBytes(b) {
+  const n = Number(b || 0);
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  if (n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' B';
+}
+
+function switchMcpModalTab(tab) {
+  const isRec = tab === 'recommended';
+  const bRec = document.getElementById('mcpTabBtnRecommended');
+  const bMan = document.getElementById('mcpTabBtnManual');
+  const pRec = document.getElementById('mcpTabPaneRecommended');
+  const pMan = document.getElementById('mcpTabPaneManual');
+  if (bRec) bRec.classList.toggle('active', isRec);
+  if (bMan) bMan.classList.toggle('active', !isRec);
+  if (pRec) pRec.classList.toggle('active', isRec);
+  if (pMan) pMan.classList.toggle('active', !isRec);
+  if (!isRec) {
+    setTimeout(() => {
+      const inp = document.getElementById('mcpModalNameInput');
+      if (inp) inp.focus();
+    }, 30);
+  }
+}
+
+function renderRecommendedMcpGrid() {
+  const grid = document.getElementById('mcpRecommendedGrid');
+  if (!grid) return;
+  const isFa = document.body.getAttribute('data-lang') === 'fa';
+  if (!_recMcpItems || _recMcpItems.length === 0) {
+    grid.innerHTML = `<div style="font-size:.8rem;color:var(--text-dim);">${escapeHtml(tUi('Loading...'))}</div>`;
+    return;
+  }
+  grid.innerHTML = _recMcpItems.map(item => {
+    const busy = !!_recMcpBusy[item.id] || (_recMcpDlState && _recMcpDlState.downloading && _recMcpDlState.id === item.id);
+    const upd = _recMcpUpdates[item.id];
+    const verBadge = item.installed_version ? `<span class="mcp-rec-ver">v${escapeHtml(item.installed_version)}</span>` : '';
+    const desc = isFa ? (item.description_fa || item.description_en) : item.description_en;
+
+    let actionsHtml = '';
+    if (busy) {
+      const st = (_recMcpDlState && _recMcpDlState.id === item.id) ? _recMcpDlState : null;
+      const pct = st ? Math.min(100, Math.max(0, Math.round(st.progress_pct || 0))) : 0;
+      const bytesTxt = st ? (formatMcpBytes(st.downloaded_bytes) + (st.total_bytes ? (' / ' + formatMcpBytes(st.total_bytes)) : '')) : '';
+      actionsHtml = `<div class="mcp-dl-progress">
+        <div class="mcp-dl-meta"><span>${escapeHtml(tUi('Downloading...'))} ${pct}%</span><span>${escapeHtml(bytesTxt)}</span></div>
+        <div class="mcp-dl-track"><div class="mcp-dl-fill" style="width:${pct}%;"></div></div>
+        <button type="button" class="mcp-dl-cancel-btn" onclick="cancelRecommendedMcp('${escapeHtml(item.id)}')">${escapeHtml(tUi('Cancel'))}</button>
+      </div>`;
+    } else if (item.installed && _recMcpChecking) {
+      actionsHtml = `<div class="mcp-rec-status-spin"><span class="subtask-spinner" style="width:14px;height:14px;flex-shrink:0;"></span><span>${escapeHtml(tUi('Checking for updates...'))}</span></div>`;
+    } else if (item.installed) {
+      const hasUpdate = Boolean(upd && upd.update_available);
+      actionsHtml = hasUpdate
+        ? `<button type="button" class="mcp-rec-btn primary" onclick="installRecommendedMcp('${escapeHtml(item.id)}', true)">${escapeHtml(tUi('Update'))}</button>`
+        : `<button type="button" class="mcp-rec-btn primary" disabled>${escapeHtml(tUi('Installed'))}</button>`;
+    } else {
+      actionsHtml = `<button type="button" class="mcp-rec-btn primary" onclick="installRecommendedMcp('${escapeHtml(item.id)}', false)">${escapeHtml(tUi('Download'))}</button>`;
+    }
+
+    return `<div class="mcp-rec-card">
+      <div>
+        <div class="mcp-rec-head">
+          <div class="mcp-rec-title-wrap">
+            <span class="mcp-rec-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></span>
+            <span class="mcp-rec-name">${escapeHtml(item.name)}</span>
+          </div>
+          ${verBadge}
+        </div>
+        <div class="mcp-rec-meta"><a href="${escapeHtml(item.repo_url)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">github.com/${escapeHtml(item.author)}/forma</a></div>
+        <div class="mcp-rec-desc">${escapeHtml(desc)}</div>
+      </div>
+      <div class="mcp-rec-actions">${actionsHtml}</div>
+    </div>`;
+  }).join('');
+}
+
+async function loadRecommendedMcps() {
+  try {
+    const res = await fetch('/api/mcp/recommended');
+    const data = await res.json();
+    if (data && data.ok && Array.isArray(data.items)) {
+      _recMcpItems = data.items;
+      const anyInstalled = _recMcpItems.some(i => i.installed);
+      _recMcpChecking = anyInstalled;
+      _recMcpUpdates = {};
+      renderRecommendedMcpGrid();
+
+      if (anyInstalled) {
+        try {
+          const uRes = await fetch('/api/mcp/recommended/check_updates', { method: 'POST' });
+          const uData = await uRes.json();
+          if (uData && uData.updates) {
+            _recMcpUpdates = uData.updates;
+          }
+        } catch (e) {}
+        _recMcpChecking = false;
+        renderRecommendedMcpGrid();
+      }
+    }
+  } catch (e) {
+    _recMcpChecking = false;
+    renderRecommendedMcpGrid();
+  }
+}
+
+function stopRecMcpDlPoll() {
+  if (_recMcpDlPollTimer) {
+    clearInterval(_recMcpDlPollTimer);
+    _recMcpDlPollTimer = null;
+  }
+}
+
+async function pollRecMcpDlStatus(id) {
+  const isFa = document.body.getAttribute('data-lang') === 'fa';
+  try {
+    const r = await fetch('/api/mcp/recommended/status', { cache: 'no-store' });
+    const d = await r.json();
+    const st = d && d.status ? d.status : null;
+    if (!st) return;
+    _recMcpDlState = st;
+    renderRecommendedMcpGrid();
+
+    if (!st.downloading) {
+      stopRecMcpDlPoll();
+      _recMcpBusy[id] = false;
+      if (st.cancelled) {
+        if (typeof showNativeNotify === 'function') {
+          showNativeNotify(isFa ? 'دانلود لغو شد.' : 'Download cancelled.');
+        }
+      } else if (st.error) {
+        if (typeof showNativeNotify === 'function') {
+          showNativeNotify((isFa ? 'خطا در نصب: ' : 'Install error: ') + st.error);
+        }
+      } else if (st.done) {
+        if (st.mcp_server) {
+          MCP_SERVERS = (MCP_SERVERS || []).filter(x => x.id !== st.mcp_server.id);
+          MCP_SERVERS.push(st.mcp_server);
+          if (typeof renderMcpServers === 'function') renderMcpServers();
+        }
+        if (typeof loadSkillsList === 'function') loadSkillsList(true);
+        if (typeof showNativeNotify === 'function') {
+          let msg = isFa
+            ? `Forma 3D (v${st.version || ''}) نصب و اسکیل آن اضافه شد.`
+            : `Forma 3D (v${st.version || ''}) installed & skill added.`;
+          if (st.node_missing) {
+            msg += isFa ? ' (برای اجرا نیاز به Node.js است)' : ' (Node.js required to run)';
+          }
+          showNativeNotify(msg);
+        }
+      }
+      _recMcpDlState = null;
+      await loadRecommendedMcps();
+    }
+  } catch (e) {}
+}
+
+async function installRecommendedMcp(id, isUpdate) {
+  if (_recMcpBusy[id]) return;
+  _recMcpBusy[id] = true;
+  _recMcpDlState = { downloading: true, id, downloaded_bytes: 0, total_bytes: 0, progress_pct: 0 };
+  renderRecommendedMcpGrid();
+  const isFa = document.body.getAttribute('data-lang') === 'fa';
+  if (typeof showNativeNotify === 'function') {
+    showNativeNotify(isFa ? (isUpdate ? 'در حال آپدیت Forma 3D...' : 'در حال دانلود و نصب Forma 3D...') : (isUpdate ? 'Updating Forma 3D...' : 'Downloading & installing Forma 3D...'));
+  }
+  try {
+    const res = await fetch('/api/mcp/recommended/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      _recMcpBusy[id] = false;
+      _recMcpDlState = null;
+      renderRecommendedMcpGrid();
+      if (typeof showNativeNotify === 'function') showNativeNotify((isFa ? 'خطا در نصب: ' : 'Install error: ') + ((data && data.error) || 'Failed'));
+      return;
+    }
+    stopRecMcpDlPoll();
+    _recMcpDlPollTimer = setInterval(() => pollRecMcpDlStatus(id), 300);
+    pollRecMcpDlStatus(id);
+  } catch (e) {
+    _recMcpBusy[id] = false;
+    _recMcpDlState = null;
+    renderRecommendedMcpGrid();
+    if (typeof showNativeNotify === 'function') showNativeNotify((isFa ? 'خطا در دانلود: ' : 'Download failed: ') + String(e));
+  }
+}
+
+async function cancelRecommendedMcp(id) {
+  try {
+    await fetch('/api/mcp/recommended/cancel', { method: 'POST' });
+  } catch (e) {}
+}
+
 function openMcpModal(editId) {
   _editingMcpId = editId || null;
   const existing = _editingMcpId ? MCP_SERVERS.find(x => x.id === _editingMcpId) : null;
   const isEdit = !!existing;
 
+  const box = document.getElementById('mcpModalBox');
+  if (box) box.classList.toggle('is-edit', isEdit);
+
+  const isReadOnlyRec = Boolean(existing && (existing.linked_skill || existing.id === 'forma'));
+
   document.getElementById('mcpModalTitle').textContent = tUi(isEdit ? 'Edit MCP Server' : 'Add MCP Server');
+  const recLbl = document.getElementById('mcpTabLblRecommended');
+  const manLbl = document.getElementById('mcpTabLblManual');
+  if (recLbl) recLbl.textContent = tUi('Recommended');
+  if (manLbl) manLbl.textContent = tUi('Manual Add');
   document.getElementById('mcpModalNameLbl').textContent = tUi('MCP Name');
   document.getElementById('mcpModalTransportLbl').textContent = tUi('Transport');
   document.getElementById('mcpModalCmdLbl').textContent = tUi('Command');
   document.getElementById('mcpModalArgsLbl').textContent = tUi('Arguments (optional)');
   document.getElementById('mcpModalUrlLbl').textContent = tUi('Server URL');
-  document.getElementById('mcpModalCancelBtn').textContent = tUi('Cancel');
-  document.getElementById('mcpModalSaveBtn').textContent = tUi('Save MCP Server');
+  document.getElementById('mcpModalCancelBtn').textContent = tUi(isReadOnlyRec ? 'Close' : 'Cancel');
+  const saveBtn = document.getElementById('mcpModalSaveBtn');
+  if (saveBtn) {
+    saveBtn.textContent = tUi('Save MCP Server');
+    saveBtn.style.display = isReadOnlyRec ? 'none' : '';
+  }
 
   const nameInp = document.getElementById('mcpModalNameInput');
+  const transBtn = document.getElementById('mcpModalTransBtn');
   const cmdInp = document.getElementById('mcpModalCmdInput');
   const argsInp = document.getElementById('mcpModalArgsInput');
   const urlInp = document.getElementById('mcpModalUrlInput');
@@ -3829,12 +4176,39 @@ function openMcpModal(editId) {
   const statusEl = document.getElementById('mcpModalProbeStatus');
   const toolsEl = document.getElementById('mcpModalToolsArea');
 
-  nameInp.value = existing ? (existing.name || '') : '';
-  const trans = existing && existing.transport === 'sse' ? 'sse' : 'stdio';
-  cmdInp.value = existing ? (existing.command || '') : '';
-  argsInp.value = existing ? (Array.isArray(existing.args) ? existing.args.join(' ') : (existing.args || '')) : '';
-  urlInp.value = existing ? (existing.url || '') : '';
-  onMcpModalTransportChange(trans);
+  if (existing) {
+    nameInp.value = existing.name || '';
+    const trans = existing.transport === 'sse' ? 'sse' : 'stdio';
+    cmdInp.value = existing.command || '';
+    argsInp.value = Array.isArray(existing.args) ? existing.args.join(' ') : (existing.args || '');
+    urlInp.value = existing.url || '';
+    onMcpModalTransportChange(trans);
+  } else if (typeof _mcpAddDraft !== 'undefined' && _mcpAddDraft) {
+    nameInp.value = _mcpAddDraft.name || '';
+    cmdInp.value = _mcpAddDraft.command || '';
+    argsInp.value = _mcpAddDraft.args || '';
+    urlInp.value = _mcpAddDraft.url || '';
+    onMcpModalTransportChange(_mcpAddDraft.transport === 'sse' ? 'sse' : 'stdio');
+  } else {
+    nameInp.value = '';
+    cmdInp.value = '';
+    argsInp.value = '';
+    urlInp.value = '';
+    onMcpModalTransportChange('stdio');
+  }
+
+  [nameInp, cmdInp, argsInp, urlInp].forEach(el => {
+    if (!el) return;
+    el.readOnly = isReadOnlyRec;
+    el.disabled = isReadOnlyRec;
+    el.style.opacity = isReadOnlyRec ? '0.68' : '';
+    el.style.cursor = isReadOnlyRec ? 'not-allowed' : '';
+  });
+  if (transBtn) {
+    transBtn.disabled = isReadOnlyRec;
+    transBtn.style.opacity = isReadOnlyRec ? '0.68' : '';
+    transBtn.style.cursor = isReadOnlyRec ? 'not-allowed' : '';
+  }
 
   if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
   if (statusEl) statusEl.innerHTML = '';
@@ -3842,10 +4216,44 @@ function openMcpModal(editId) {
 
   const ov = document.getElementById('mcpModalOverlay');
   if (ov) ov.classList.add('open');
-  setTimeout(() => nameInp.focus(), 40);
+  if (isEdit) {
+    switchMcpModalTab('manual');
+  } else {
+    switchMcpModalTab('recommended');
+    loadRecommendedMcps();
+  }
 }
 
+let _mcpAddDraft = null;
+
 function closeMcpModal() {
+  if (!_editingMcpId) {
+    const nEl = document.getElementById('mcpModalNameInput');
+    const tEl = document.getElementById('mcpModalTransportVal');
+    const cEl = document.getElementById('mcpModalCmdInput');
+    const aEl = document.getElementById('mcpModalArgsInput');
+    const uEl = document.getElementById('mcpModalUrlInput');
+    if (nEl && cEl && aEl && uEl) {
+      _mcpAddDraft = {
+        name: nEl.value || '',
+        transport: (tEl && tEl.value) || 'stdio',
+        command: cEl.value || '',
+        args: aEl.value || '',
+        url: uEl.value || ''
+      };
+    }
+  }
+  const wrap = document.getElementById('mcpModalTransWrap');
+  if (wrap) wrap.classList.remove('open');
+  const ov = document.getElementById('mcpModalOverlay');
+  if (ov) ov.classList.remove('open');
+  _editingMcpId = null;
+}
+
+function cancelMcpModal() {
+  if (!_editingMcpId) {
+    _mcpAddDraft = null;
+  }
   const wrap = document.getElementById('mcpModalTransWrap');
   if (wrap) wrap.classList.remove('open');
   const ov = document.getElementById('mcpModalOverlay');
@@ -3855,6 +4263,8 @@ function closeMcpModal() {
 
 function toggleMcpModalTransMenu(ev) {
   ev.stopPropagation();
+  const btn = document.getElementById('mcpModalTransBtn');
+  if (btn && btn.disabled) return;
   const wrap = document.getElementById('mcpModalTransWrap');
   if (!wrap) return;
   const opening = !wrap.classList.contains('open');
@@ -3891,13 +4301,14 @@ function onMcpModalTransportChange(val) {
 }
 
 function buildMcpPayloadFromModal() {
+  const id = _editingMcpId || 'mcp-preview';
   const name = (document.getElementById('mcpModalNameInput').value || '').trim();
   const valEl = document.getElementById('mcpModalTransportVal');
   const transport = (valEl ? valEl.value : '') || 'stdio';
   const command = (document.getElementById('mcpModalCmdInput').value || '').trim();
   const args = parseMcpArgs(document.getElementById('mcpModalArgsInput').value || '');
   const url = (document.getElementById('mcpModalUrlInput').value || '').trim();
-  return { name, transport, command, args, url };
+  return { id, name, transport, command, args, url };
 }
 
 function probeMcpInModal() {
@@ -3928,7 +4339,7 @@ function probeMcpInModal() {
   .then(res => {
     if (btn) btn.disabled = false;
     if (res.ok) {
-      if (statusEl) statusEl.innerHTML = '<span style="color:#7ee787;font-weight:600;">✓ Connected</span> (' + res.tools_count + ' tools)';
+      if (statusEl) statusEl.innerHTML = `<span style="color:#7ee787;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${checkIconSvg(13)}<span>${escapeHtml(tUi('Connected'))}</span></span> (${res.tools_count} tools)`;
       if (toolsEl) {
         toolsEl.style.display = 'block';
         if (res.tools && res.tools.length) {
@@ -3951,6 +4362,12 @@ function probeMcpInModal() {
 }
 
 function saveMcpFromModal() {
+  if (_editingMcpId) {
+    const existing = (MCP_SERVERS || []).find(x => x.id === _editingMcpId);
+    if (existing && (existing.linked_skill || existing.id === 'forma')) {
+      return;
+    }
+  }
   const errEl = document.getElementById('mcpModalErrMsg');
   const payload = buildMcpPayloadFromModal();
   const isStdio = (payload.transport !== 'sse');
@@ -3988,16 +4405,116 @@ function saveMcpFromModal() {
     });
   }
 
-  closeMcpModal();
+  if (!_editingMcpId) _mcpAddDraft = null;
+  const wrap = document.getElementById('mcpModalTransWrap');
+  if (wrap) wrap.classList.remove('open');
+  const ov = document.getElementById('mcpModalOverlay');
+  if (ov) ov.classList.remove('open');
+  _editingMcpId = null;
   renderMcpServers();
   persistCurrentSettingsSilently(() => {
     showNativeNotify(tUi('MCP server saved'));
   });
 }
 
+let _depDeleteTimer = null;
+let _depDeleteCallback = null;
+
+function openDepDeleteModal(opts) {
+  const modal = document.getElementById('depDeleteModal');
+  const msgEl = document.getElementById('depDeleteMsg');
+  const btn = document.getElementById('depDeleteConfirmBtn');
+  if (!modal || !msgEl || !btn) return;
+
+  if (_depDeleteTimer) {
+    clearInterval(_depDeleteTimer);
+    _depDeleteTimer = null;
+  }
+  _depDeleteCallback = opts && opts.onConfirm ? opts.onConfirm : null;
+
+  msgEl.innerHTML = `<span lang-en><b>${escapeHtml(opts.itemName)}</b> has a linked dependency in <b>${escapeHtml(opts.depSectionEn)}</b>: <b>${escapeHtml(opts.depName)}</b>. Deleting this item will permanently remove both together.</span>`
+    + `<span lang-fa>آیتم <b>${escapeHtml(opts.itemName)}</b> دارای یک وابستگی مرتبط در بخش <b>${escapeHtml(opts.depSectionFa)}</b> به نام <b>${escapeHtml(opts.depName)}</b> است. با حذف این مورد، هر دو به صورت هم‌زمان حذف خواهند شد.</span>`;
+
+  let left = 5;
+  const updateBtn = () => {
+    if (left > 0) {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+      btn.style.cursor = 'not-allowed';
+      btn.innerHTML = `<span lang-en>Confirm (${left}s)</span><span lang-fa>تایید (${left}s)</span>`;
+    } else {
+      btn.disabled = false;
+      btn.style.opacity = '';
+      btn.style.cursor = '';
+      btn.innerHTML = `<span lang-en>Confirm Delete</span><span lang-fa>تایید حذف</span>`;
+    }
+  };
+  updateBtn();
+  modal.classList.add('open');
+
+  _depDeleteTimer = setInterval(() => {
+    left -= 1;
+    updateBtn();
+    if (left <= 0 && _depDeleteTimer) {
+      clearInterval(_depDeleteTimer);
+      _depDeleteTimer = null;
+    }
+  }, 1000);
+}
+
+function closeDepDeleteModal() {
+  if (_depDeleteTimer) {
+    clearInterval(_depDeleteTimer);
+    _depDeleteTimer = null;
+  }
+  _depDeleteCallback = null;
+  const modal = document.getElementById('depDeleteModal');
+  if (modal) modal.classList.remove('open');
+}
+
+async function confirmDepDelete() {
+  const btn = document.getElementById('depDeleteConfirmBtn');
+  if (btn && btn.disabled) return;
+  const cb = _depDeleteCallback;
+  closeDepDeleteModal();
+  if (typeof cb === 'function') await cb();
+}
+
 function removeMcpServer(ev, id) {
   const btn = ev.currentTarget;
   ev.stopPropagation();
+  const srv = (MCP_SERVERS || []).find(x => x.id === id);
+  const linkedSkillId = (srv && srv.linked_skill) ? srv.linked_skill : (id === 'forma' ? 'forma' : null);
+  if (linkedSkillId) {
+    const sk = (typeof SKILLS_CACHE !== 'undefined' && Array.isArray(SKILLS_CACHE))
+      ? SKILLS_CACHE.find(s => s.id === linkedSkillId)
+      : null;
+    openDepDeleteModal({
+      itemName: (srv && srv.name) || id,
+      depName: (sk && sk.name) || linkedSkillId,
+      depSectionEn: 'Skills',
+      depSectionFa: 'اسکیل‌ها',
+      onConfirm: async () => {
+        try {
+          const res = await fetch('/api/mcp/recommended/uninstall', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id })
+          });
+          const data = await res.json();
+          if (data && data.ok) {
+            MCP_SERVERS = (MCP_SERVERS || []).filter(x => x.id !== id);
+            if (MCP_OPEN === id) MCP_OPEN = null;
+            renderMcpServers();
+            if (typeof loadSkillsList === 'function') loadSkillsList(true);
+            if (typeof loadRecommendedMcps === 'function') loadRecommendedMcps();
+            showNativeNotify(tUi('MCP server removed'));
+          }
+        } catch (e) {}
+      }
+    });
+    return;
+  }
   if (btn.dataset.arm !== '1') {
     btn.dataset.arm = '1';
     btn.classList.add('armed');
@@ -4016,7 +4533,6 @@ function removeMcpServer(ev, id) {
   if (MCP_OPEN === id) MCP_OPEN = null;
   renderMcpServers();
   persistCurrentSettingsSilently(() => {
-    const isFa = document.body.getAttribute('data-lang') === 'fa';
     showNativeNotify(tUi('MCP server removed'));
   });
 }
@@ -4106,7 +4622,7 @@ function probeMcp(id) {
     if (btn) btn.disabled = false;
     if (res.ok) {
       if (statusEl) {
-        statusEl.innerHTML = '<span style="color:#7ee787;font-weight:600;">✓ Connected</span> (' + res.tools_count + ' tools)';
+        statusEl.innerHTML = `<span style="color:#7ee787;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${checkIconSvg(13)}<span>${escapeHtml(tUi('Connected'))}</span></span> (${res.tools_count} tools)`;
       }
       if (toolsEl) {
         toolsEl.style.display = 'block';
@@ -4321,8 +4837,8 @@ function saveNewProjectsDir(){
         if(typeof fetchProjects==='function') fetchProjects();
         closeChangeProjectsDirModal();
         if(status){
-          status.innerHTML='<span style="color:#2ea043;font-weight:600;">✓ '+tUi('Projects directory updated')+'</span>';
-          setTimeout(()=>{if(status&&status.innerHTML.includes('✓'))status.innerHTML='';},4000);
+          status.innerHTML='<span style="color:#2ea043;font-weight:600;display:inline-flex;align-items:center;gap:4px;">'+checkIconSvg(13)+'<span>'+tUi('Projects directory updated')+'</span></span>';
+          setTimeout(()=>{if(status&&status.innerHTML.includes('Projects directory updated'))status.innerHTML='';},4000);
         }
       }else{
         if(err){ err.style.display='block'; err.textContent=escapeHtml((d&&d.error)||'Error saving directory'); }
@@ -4529,7 +5045,7 @@ function updateNotifPermissionUI(){
   if(!status) return;
   const isFa = document.body.getAttribute('data-lang') === 'fa';
   if(isDesktopApp()){
-    status.innerHTML = '<span style="color:#2ea043;font-weight:600;">✓ ' + tUi('Windows desktop notifications active.') + '</span>';
+    status.innerHTML = '<span style="color:#2ea043;font-weight:600;display:inline-flex;align-items:center;gap:4px;">' + checkIconSvg(13) + '<span>' + tUi('Windows desktop notifications active.') + '</span></span>';
     return;
   }
   if(!('Notification' in window)){
@@ -4540,7 +5056,7 @@ function updateNotifPermissionUI(){
   if(perm === 'denied'){
     status.innerHTML = '<span style="color:#d29922;">' + tUi('Notifications disabled in system settings.') + '</span>';
   }else if(perm === 'granted'){
-    status.innerHTML = '<span style="color:#2ea043;font-weight:600;">✓ ' + tUi('Notification permission granted.') + '</span>';
+    status.innerHTML = '<span style="color:#2ea043;font-weight:600;display:inline-flex;align-items:center;gap:4px;">' + checkIconSvg(13) + '<span>' + tUi('Notification permission granted.') + '</span></span>';
   }else{
     status.innerHTML = '<span style="color:var(--text-dim);">' + tUi('Notifications activate when permission is granted.') + '</span>';
   }
@@ -5578,7 +6094,7 @@ function openProviderConfigModal(id, isNew){
     h += '<div class="field"><label class="opt-title" style="font-size:.82rem;font-weight:700;">'
       + '<svg class="opt-icon" style="width:14px;height:14px;" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3M18.5 4.5l3 3"/></svg>'
       + '<span>' + tUi(keyReq ? 'API Key (Required)' : (r.optionalKey ? 'API Key (Optional)' : 'API Key')) + '</span>'
-      + (p.key_set ? (' <span style="font-size:.72rem;color:#10b981;font-weight:600;margin-inline-start:.4rem;">✓ ' + tUi('Configured') + '</span>') : '')
+      + (p.key_set ? (' <span style="font-size:.72rem;color:#10b981;font-weight:600;margin-inline-start:.4rem;display:inline-flex;align-items:center;gap:3px;">' + checkIconSvg(12) + '<span>' + tUi('Configured') + '</span></span>') : '')
       + '</label><div class="pw-wrap"><input id="pcm-key" name="pcm_key_' + id + '" type="password" placeholder="' + (p.key_set ? tUi('Enter new key to replace…') : tUi('Enter provider API key…')) + '" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-form-type="other" aria-autocomplete="none" /><button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div>'
       + '<p class="field-tip hint" style="font-size:0.72rem;color:var(--text-dim);opacity:0.75;margin-top:0.35rem;margin-bottom:0;line-height:1.45;font-weight:400;">' + tUi('Key is stored encrypted locally and never transmitted elsewhere.') + '</p></div>';
   }
@@ -6374,6 +6890,8 @@ let resizeRaf=null;
 function startResize(e){
   e.preventDefault();
   document.body.classList.add('resizing');
+  const div=document.getElementById('divider');
+  if(div)div.classList.add('dragging');
   window.addEventListener('mousemove',resizeMove);
   window.addEventListener('mouseup',resizeEnd);
 }
@@ -6412,6 +6930,8 @@ function resizeMove(e){
 function resizeEnd(){
   if(resizeRaf){cancelAnimationFrame(resizeRaf);resizeRaf=null;}
   document.body.classList.remove('resizing');
+  const div=document.getElementById('divider');
+  if(div)div.classList.remove('dragging');
   window.removeEventListener('mousemove',resizeMove);
   window.removeEventListener('mouseup',resizeEnd);
 }
@@ -8140,7 +8660,9 @@ function fillBidi(el,text,folders){
 el.innerHTML='';
 (text||'').split(/\r?\n/).forEach(line=>{
 const d=document.createElement('div');
-d.className='msg-p '+(paraIsRtl(line)?'flow-rtl':'flow-ltr');
+const isRtl=paraIsRtl(line);
+d.className='msg-p '+(isRtl?'flow-rtl':'flow-ltr');
+d.setAttribute('dir',isRtl?'rtl':'ltr');
 renderLineWithChips(d,line,folders);
 el.appendChild(d);
 });
@@ -9894,7 +10416,7 @@ const cb=e.target.closest('.cb-copy');
 if(cb){
 const box=cb.closest('.codebox');const body=box&&box.querySelector('.cb-body');
 const txt=body?body.textContent:'';
-const done=()=>{cb.classList.add('copied');cb.textContent='✓ Copied';setTimeout(()=>{cb.classList.remove('copied');cb.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy';},900);};
+const done=()=>{cb.classList.add('copied');cb.innerHTML=checkIconSvg(12)+'<span>Copied</span>';setTimeout(()=>{cb.classList.remove('copied');cb.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy';},900);};
 const c=txt&&navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(txt):Promise.reject();
 c.then(done).catch(()=>{try{const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();done();}catch(err){}});
 }
@@ -10051,6 +10573,15 @@ function triggerBrowserSmartSwitchIfEligible(isLive){
     }
   }
   if(typeof fetchBrowserState === 'function') fetchBrowserState(true);
+}
+
+function getAgentEventKey(ev, fallbackIdx){
+  if(!ev) return null;
+  if(ev.event_id) return String(ev.event_id);
+  if(ev.ts && ev.ev){
+    return ev.ev + '_' + ev.ts + '_' + (ev.proc_id || '') + '_' + (ev.tool || '') + '_' + (ev.step_index !== undefined ? ev.step_index : '') + '_' + (ev.n !== undefined ? ev.n : '');
+  }
+  return (ev.ev || 'ev') + '_' + (fallbackIdx !== undefined ? fallbackIdx : '');
 }
 
 function handleAgentEvent(a,ev,isLive=false){
@@ -10439,10 +10970,27 @@ if(ev.ev==='planning_start'){
 a._isDualMode = (ev.mode === 'dual_orchestrator');
 const isFa=document.body.getAttribute('data-lang')==='fa';
 const lbl=a.querySelector('.label');
-if(lbl)lbl.textContent=(ev.engine||'AI')+' • '+tUi('Thinking');
-setDotsStatus(a, tUi('Thinking…'));
+if(lbl)lbl.textContent=(ev.engine||'AI')+' • '+tUi('Working');
+setDotsStatus(a, tUi('Working…'));
 agentDots(a, true);
 if(isLive) setSendWorking(true);
+return;
+}
+if(ev.ev==='llm_phase'){
+const phase=ev.phase||'working';
+const lbl=a.querySelector('.label');
+const eng=(lbl&&lbl.textContent.includes('•'))?lbl.textContent.split('•')[0].trim():'AI';
+if(phase==='thinking'){
+  if(lbl)lbl.textContent=eng+' • '+tUi('Thinking');
+  setDotsStatus(a, STATUS_SVG_BRAIN + tUi('Thinking…'));
+}else if(phase==='typing'){
+  if(lbl)lbl.textContent=eng+' • '+tUi('Typing');
+  setDotsStatus(a, STATUS_SVG_WRITE + tUi('Typing…'));
+}else{
+  if(lbl)lbl.textContent=eng+' • '+tUi('Working');
+  setDotsStatus(a, tUi('Working…'));
+}
+agentDots(a, true);
 return;
 }
 if(ev.ev==='route'){
@@ -12572,7 +13120,7 @@ if(WAITING_FOR_EDIT && WAITING_FOR_EDIT.sid === (SESS.id || '__draft__')){
       }
     }
 
-    b.querySelectorAll('span[lang-en],span[lang-fa]').forEach(s => fillBidi(s, v, finalFolders));
+    b.querySelectorAll('.user-msg-body,span[lang-en],span[lang-fa]').forEach(s => fillBidi(s, v, finalFolders));
 
     let attWrap = b.querySelector('.msg-attachments');
     if(finalAttachments.length > 0){
@@ -12725,9 +13273,9 @@ const now=new Date();
 const two=n=>String(n).padStart(2,'0');
 const hh=two(now.getHours()),mi=two(now.getMinutes());
 const dateStr=now.toLocaleDateString(undefined,{month:'short',day:'numeric'}).replace(/[\u200e]/g,'');
-b.innerHTML='<div class="bhead">'+EDIT_WORKING_BTN_HTML+'<span class="label">YOU</span><span class="msg-time">'+hh+':'+mi+' · '+dateStr+'</span><div class="msg-actions"><button type="button" class="jump-msg-btn" data-tip-en="Jump to message" data-tip-fa="پرش به پیام" aria-label="Jump to message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button><button type="button" class="back-msg-btn" data-tip-en="Back to here" data-tip-fa="بازگشت به اینجا" aria-label="back to here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button><button type="button" class="copy-msg-btn" data-tip-en="Copy" data-tip-fa="کپی" aria-label="copy message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div></div><span lang-en></span><span lang-fa></span>';
+b.innerHTML='<div class="bhead">'+EDIT_WORKING_BTN_HTML+'<span class="label">YOU</span><span class="msg-time">'+hh+':'+mi+' · '+dateStr+'</span><div class="msg-actions"><button type="button" class="jump-msg-btn" data-tip-en="Jump to message" data-tip-fa="پرش به پیام" aria-label="Jump to message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button><button type="button" class="back-msg-btn" data-tip-en="Back to here" data-tip-fa="بازگشت به اینجا" aria-label="back to here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button><button type="button" class="copy-msg-btn" data-tip-en="Copy" data-tip-fa="کپی" aria-label="copy message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div></div><div class="user-msg-body"></div>';
 if(v){
-  b.querySelectorAll('span[lang-en],span[lang-fa]').forEach(s=>fillBidi(s,v,sentFolders));
+  b.querySelectorAll('.user-msg-body,span[lang-en],span[lang-fa]').forEach(s=>fillBidi(s,v,sentFolders));
 }
 
 if(sentAttachments.length > 0){
@@ -13342,7 +13890,7 @@ function testProxyConnection() {
   .then(r => r.json())
   .then(j => {
     if(j.ok) {
-      if(stText) stText.innerHTML = '<span style="color:#10b981;font-weight:600;">✓ ' + tUi('Connection successful') + '</span>';
+      if(stText) stText.innerHTML = '<span style="color:#10b981;font-weight:600;display:inline-flex;align-items:center;gap:4px;">' + checkIconSvg(13) + '<span>' + tUi('Connection successful') + '</span></span>';
     } else {
       if(stText) stText.innerHTML = '<span style="color:#ef4444;font-weight:600;">✗ ' + tUi('Failed: ') + escapeHtml(j.error || 'Connection failed') + '</span>';
     }
@@ -13610,9 +14158,9 @@ function renderUserBubble(text,ts,isAuto,autoName,attachments,folders,isWorking,
     : '';
   const editBtn = isWorking ? EDIT_WORKING_BTN_HTML : '';
   const editedTag = isEdited ? '<span class="edited-tag">(edited)</span>' : '';
-  b.innerHTML='<div class="bhead">'+editBtn+'<span class="label">YOU'+autoTag+'</span>'+editedTag+'<span class="msg-time">'+two(now.getHours())+':'+two(now.getMinutes())+' · '+dateStr+'</span><div class="msg-actions"><button type="button" class="jump-msg-btn" data-tip-en="Jump to message" data-tip-fa="پرش به پیام" aria-label="Jump to message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button><button type="button" class="back-msg-btn" data-tip-en="Back to here" data-tip-fa="بازگشت به اینجا" aria-label="back to here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button><button type="button" class="copy-msg-btn" data-tip-en="Copy" data-tip-fa="کپی" aria-label="copy message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div></div><span lang-en></span><span lang-fa></span>';
+  b.innerHTML='<div class="bhead">'+editBtn+'<span class="label">YOU'+autoTag+'</span>'+editedTag+'<span class="msg-time">'+two(now.getHours())+':'+two(now.getMinutes())+' · '+dateStr+'</span><div class="msg-actions"><button type="button" class="jump-msg-btn" data-tip-en="Jump to message" data-tip-fa="پرش به پیام" aria-label="Jump to message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button><button type="button" class="back-msg-btn" data-tip-en="Back to here" data-tip-fa="بازگشت به اینجا" aria-label="back to here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button><button type="button" class="copy-msg-btn" data-tip-en="Copy" data-tip-fa="کپی" aria-label="copy message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div></div><div class="user-msg-body"></div>';
   if(text){
-    b.querySelectorAll('span[lang-en],span[lang-fa]').forEach(s=>fillBidi(s,text,folders));
+    b.querySelectorAll('.user-msg-body,span[lang-en],span[lang-fa]').forEach(s=>fillBidi(s,text,folders));
   }
   if(attachments && attachments.length > 0){
     const attWrap=document.createElement('div');
@@ -13816,7 +14364,7 @@ function openSession(id){
           const lastUserRow = c ? c.querySelector('.msg-row.user:last-of-type') : null;
           const lastUserBubble = lastUserRow ? lastUserRow.querySelector('.bubble') : null;
           if(lastUserBubble){
-            const spans = lastUserBubble.querySelectorAll('span[lang-en],span[lang-fa]');
+            const spans = lastUserBubble.querySelectorAll('.user-msg-body,span[lang-en],span[lang-fa]');
             spans.forEach(s=>fillBidi(s, ev.text || '', ev.folders || []));
             lastUserRow.dataset.msg = ev.text || '';
             const bhead = lastUserBubble.querySelector('.bhead');
@@ -13828,16 +14376,19 @@ function openSession(id){
             }
           }
         }else if(!ev.ev&&ev.reply!==undefined){
-          if(ev.interrupted){
+          const isPausedEv = Boolean(ev.paused || ev.action === 'paused');
+          if(ev.interrupted || isPausedEv){
             let hasResumedFinal = false;
             for(let m = idx + 1; m < evs.length; m++){
               if(evs[m].ev === 'user_msg') break;
               if(!evs[m].ev && evs[m].reply !== undefined){ hasResumedFinal = true; break; }
             }
             if(hasResumedFinal){
-              turnDiffs = [];
-              turnIntermediateEvents = [];
-              turnStartTs = ev.ts || Date.now();
+              if(ev.interrupted){
+                turnDiffs = [];
+                turnIntermediateEvents = [];
+                turnStartTs = ev.ts || Date.now();
+              }
               return;
             }
           }
@@ -13859,7 +14410,13 @@ function openSession(id){
             if((durMs === null || isNaN(durMs) || durMs <= 0) && turnStartTs && ev.ts){
               durMs = Math.max(0, Number(ev.ts) - Number(turnStartTs));
             }
-            collapseAgentFlow(a, durMs, ev.reply);
+            const isActLim0 = Boolean(isPausedEv && SESSION_LIMIT_BANNERS && SESSION_LIMIT_BANNERS[id]);
+            if(!isActLim0){
+              collapseAgentFlow(a, durMs, isPausedEv ? 'Stopped' : ev.reply);
+            } else {
+              agentDots(a, true);
+              SESSION_LIMIT_BANNERS[id].bubble = a;
+            }
             const lblEl = a.querySelector('.label');
             if(lblEl) lblEl.innerHTML = (ev.engine&&ev.engine!=='none'?ev.engine:'agent')+' • '+(ev.action||'chat')+autoTag;
           }else if(ev.steps && Array.isArray(ev.steps) && ev.steps.length > 0){
@@ -13885,9 +14442,9 @@ function openSession(id){
               if((durMs === null || isNaN(durMs) || durMs <= 0) && turnStartTs && ev.ts){
                 durMs = Math.max(0, Number(ev.ts) - Number(turnStartTs));
               }
-              const isActLim1 = Boolean(ev.paused && SESSION_LIMIT_BANNERS && SESSION_LIMIT_BANNERS[id]);
+              const isActLim1 = Boolean(isPausedEv && SESSION_LIMIT_BANNERS && SESSION_LIMIT_BANNERS[id]);
               if(!isActLim1){
-                collapseAgentFlow(a, durMs, ev.paused ? 'Stopped' : ev.reply);
+                collapseAgentFlow(a, durMs, isPausedEv ? 'Stopped' : ev.reply);
               } else {
                 agentDots(a, true);
                 SESSION_LIMIT_BANNERS[id].bubble = a;
@@ -13898,16 +14455,16 @@ function openSession(id){
             if((durMs === null || isNaN(durMs) || durMs <= 0) && turnStartTs && ev.ts){
               durMs = Math.max(0, Number(ev.ts) - Number(turnStartTs));
             }
-            const isActLim2 = Boolean(ev.paused && SESSION_LIMIT_BANNERS && SESSION_LIMIT_BANNERS[id]);
+            const isActLim2 = Boolean(isPausedEv && SESSION_LIMIT_BANNERS && SESSION_LIMIT_BANNERS[id]);
             if(!isActLim2){
-              collapseAgentFlow(a, durMs, ev.paused ? 'Stopped' : ev.reply);
+              collapseAgentFlow(a, durMs, isPausedEv ? 'Stopped' : ev.reply);
             } else {
               agentDots(a, true);
               SESSION_LIMIT_BANNERS[id].bubble = a;
             }
           }
 
-          if(!ev.paused){
+          if(!isPausedEv){
             agentAppendReply(a,ev.reply||'—');
           }
           const dList = (ev.diffs && ev.diffs.length > 0) ? ev.diffs : (ev.diff ? [ev.diff] : turnDiffs);
@@ -13933,9 +14490,8 @@ function openSession(id){
           if(!runningSession.bubble._seenEvents) runningSession.bubble._seenEvents = new Set();
           const interEvents=evs.slice(lastUserMsgIdx+1);
           interEvents.forEach((iev, ievIdx)=>{
-            const k = iev.ts ? String(iev.ts) : (iev.ev + '_' + ievIdx);
-            if(iev.ev && !runningSession.bubble._seenEvents.has(k)){
-              runningSession.bubble._seenEvents.add(k);
+            const k = getAgentEventKey(iev, ievIdx);
+            if(iev.ev && k && !runningSession.bubble._seenEvents.has(k)){
               handleAgentEvent(runningSession.bubble, iev, true);
             }
           });
@@ -13952,9 +14508,8 @@ function openSession(id){
           c.appendChild(a);
           if(!a._seenEvents) a._seenEvents = new Set();
           interEvents.forEach((iev, ievIdx)=>{
-            const k = iev.ts ? String(iev.ts) : (iev.ev + '_' + ievIdx);
-            if(iev.ev && !a._seenEvents.has(k)){
-              a._seenEvents.add(k);
+            const k = getAgentEventKey(iev, ievIdx);
+            if(iev.ev && k && !a._seenEvents.has(k)){
               handleAgentEvent(a,iev, true);
             }
           });
@@ -15223,7 +15778,7 @@ document.getElementById('messages').addEventListener('click',function(e){
       if(ps&&ps.length){
         txt=Array.from(ps).map(p=>p.textContent.replace(/\u200b/g,'')).join('\n');
       }else{
-        const span=bubble.querySelector('span[lang-en],span[lang-fa]');
+        const span=bubble.querySelector('.user-msg-body,span[lang-en],span[lang-fa]');
         txt=span?(span.innerText||span.textContent).trim():bubble.textContent.trim();
       }
     }
@@ -15270,7 +15825,7 @@ document.getElementById('messages').addEventListener('click',function(e){
       if(!res)return;
       const revertFiles=res.revertFiles!==false;
 
-      const span=bubble.querySelector('span[lang-en],span[lang-fa]');
+      const span=bubble.querySelector('.user-msg-body,span[lang-en],span[lang-fa]');
       const txt=row.dataset.msg||(span?(span.innerText||span.textContent).trim():bubble.textContent.trim());
       const ts=row.dataset.ts?Number(row.dataset.ts):0;
 
@@ -15846,6 +16401,18 @@ function openLiveSessionNameMenu(e){
           navigator.clipboard.writeText(currentName);
         }
         showToast(tUi('Session name copied'));
+      }
+    },
+    {
+      label: tUi('Copy session ID'),
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>',
+      action: () => {
+        const sid = (typeof SESS !== 'undefined' && SESS && SESS.id) ? String(SESS.id) : '';
+        if(!sid) return;
+        if(navigator.clipboard){
+          navigator.clipboard.writeText(sid);
+        }
+        showToast(tUi('Session ID copied'));
       }
     },
     {
@@ -17413,11 +17980,53 @@ function switchModelFromRateLimit() {
 }
 
 // ── Unified Custom Dropdown (.decia-select) for <select class="auto-select"> ──
+function closeDeciaSelectWrap(wrap) {
+  if (!wrap) return;
+  wrap.classList.remove('open');
+  const menu = wrap._deciaMenu;
+  if (menu) {
+    menu.classList.remove('open');
+    if (menu.parentNode !== wrap) {
+      wrap.appendChild(menu);
+    }
+  }
+}
+
+function positionDeciaSelectMenu(wrap) {
+  const btn = wrap && wrap.querySelector('.decia-select-btn');
+  const menu = wrap && wrap._deciaMenu;
+  if (!btn || !menu) return;
+  const rect = btn.getBoundingClientRect();
+  if (menu.parentNode !== document.body) {
+    document.body.appendChild(menu);
+  }
+  menu.style.position = 'fixed';
+  menu.style.left = rect.left + 'px';
+  menu.style.width = rect.width + 'px';
+  menu.style.minWidth = rect.width + 'px';
+  menu.style.right = 'auto';
+  menu.style.zIndex = '99999';
+  menu.classList.add('open');
+
+  const spaceBelow = window.innerHeight - rect.bottom - 10;
+  const spaceAbove = rect.top - 10;
+  const naturalH = Math.min(220, menu.scrollHeight || 180);
+  if (spaceBelow >= naturalH || spaceBelow >= spaceAbove) {
+    menu.style.top = (rect.bottom + 4) + 'px';
+    menu.style.bottom = 'auto';
+    menu.style.maxHeight = Math.max(90, Math.min(220, spaceBelow)) + 'px';
+  } else {
+    menu.style.top = 'auto';
+    menu.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
+    menu.style.maxHeight = Math.max(90, Math.min(220, spaceAbove)) + 'px';
+  }
+}
+
 function syncDeciaSelect(sel) {
   if (!sel || !sel._deciaWrap) return;
   const wrap = sel._deciaWrap;
   const lbl = wrap.querySelector('.decia-select-label');
-  const menu = wrap.querySelector('.decia-select-menu');
+  const menu = wrap._deciaMenu || wrap.querySelector('.decia-select-menu');
   if (!lbl || !menu) return;
 
   const opts = Array.from(sel.options || []);
@@ -17432,7 +18041,7 @@ function syncDeciaSelect(sel) {
     btn.innerHTML = `<span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span class="decia-select-opt-text">${escapeHtml(o.textContent || '')}</span>`;
     btn.onclick = (ev) => {
       ev.stopPropagation();
-      wrap.classList.remove('open');
+      closeDeciaSelectWrap(wrap);
       if (sel.value !== o.value) {
         sel.value = o.value;
         sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -17455,18 +18064,25 @@ function initDeciaSelect(sel) {
   btn.className = 'decia-select-btn';
   if (sel.style.height) btn.style.height = sel.style.height;
   btn.innerHTML = `<span class="decia-select-label"></span><svg class="decia-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+
+  const menu = document.createElement('div');
+  menu.className = 'decia-select-menu';
+  wrap._deciaMenu = menu;
+
   btn.onclick = (ev) => {
     ev.stopPropagation();
     const opening = !wrap.classList.contains('open');
     document.querySelectorAll('.decia-select-wrap.open').forEach(w => {
-      if (w !== wrap) w.classList.remove('open');
+      if (w !== wrap) closeDeciaSelectWrap(w);
     });
-    if (opening) syncDeciaSelect(sel);
-    wrap.classList.toggle('open', opening);
+    if (opening) {
+      syncDeciaSelect(sel);
+      wrap.classList.add('open');
+      positionDeciaSelectMenu(wrap);
+    } else {
+      closeDeciaSelectWrap(wrap);
+    }
   };
-
-  const menu = document.createElement('div');
-  menu.className = 'decia-select-menu';
 
   wrap.appendChild(btn);
   wrap.appendChild(menu);
@@ -17489,9 +18105,20 @@ function initDeciaSelects() {
 
 document.addEventListener('click', (e) => {
   document.querySelectorAll('.decia-select-wrap.open').forEach(w => {
-    if (!w.contains(e.target)) w.classList.remove('open');
+    if (!w.contains(e.target) && !(w._deciaMenu && w._deciaMenu.contains(e.target))) {
+      closeDeciaSelectWrap(w);
+    }
   });
 });
+
+window.addEventListener('resize', () => {
+  document.querySelectorAll('.decia-select-wrap.open').forEach(closeDeciaSelectWrap);
+});
+
+document.addEventListener('scroll', (e) => {
+  if (e.target && e.target.classList && e.target.classList.contains('decia-select-menu')) return;
+  document.querySelectorAll('.decia-select-wrap.open').forEach(closeDeciaSelectWrap);
+}, true);
 
 initDeciaSelects();
 

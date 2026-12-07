@@ -273,11 +273,24 @@ pub fn open_file_in_explorer(path: &std::path::Path) -> Json<serde_json::Value> 
         if path_str.starts_with(r"\\?\") {
             path_str = path_str[4..].to_string();
         }
+        path_str = path_str.replace('/', "\\");
         let mut cmd = std::process::Command::new("explorer.exe");
-        if is_dir {
-            cmd.arg(&path_str);
-        } else {
-            cmd.arg(format!("/select,{}", path_str));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            if is_dir {
+                cmd.arg(&path_str);
+            } else {
+                cmd.raw_arg(format!("/select,\"{}\"", path_str));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            if is_dir {
+                cmd.arg(&path_str);
+            } else {
+                cmd.arg(format!("/select,{}", path_str));
+            }
         }
         match cmd.spawn() {
             Ok(_) => Json(serde_json::json!({ "ok": true, "path": path_str })),
@@ -362,7 +375,21 @@ pub async fn open_file_in_explorer_handler(
         return Json(serde_json::json!({ "ok": false, "error": "Path cannot be empty" }));
     }
 
-    let p = std::path::PathBuf::from(raw);
+    let normalized_raw = if cfg!(windows) && raw.starts_with("/mnt/") && raw.len() >= 7 {
+        let b = raw.as_bytes();
+        if b[5].is_ascii_alphabetic() && b[6] == b'/' {
+            let drive = (b[5] as char).to_ascii_uppercase();
+            format!("{}:\\{}", drive, raw[7..].replace('/', "\\"))
+        } else {
+            raw.to_string()
+        }
+    } else if cfg!(windows) {
+        raw.replace('/', "\\")
+    } else {
+        raw.to_string()
+    };
+
+    let p = std::path::PathBuf::from(&normalized_raw);
     let resolved = if p.is_absolute() {
         p
     } else if let Some(sid) = &payload.session_id {

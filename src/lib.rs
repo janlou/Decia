@@ -24,6 +24,7 @@ pub mod core;
 pub use core as agent;
 pub mod expert;
 pub mod mcp;
+pub mod mcp_store;
 pub mod builtin_skills;
 pub mod skills;
 pub mod symbols;
@@ -146,6 +147,12 @@ pub fn create_router() -> Router {
         .route("/api/access/answer", post(access_answer))
         .route("/api/capability/answer", post(capability_answer))
         .route("/api/mcp/probe", post(mcp_probe_handler))
+        .route("/api/mcp/recommended", get(mcp_store::recommended_mcp_list_handler))
+        .route("/api/mcp/recommended/check_updates", post(mcp_store::recommended_mcp_check_updates_handler))
+        .route("/api/mcp/recommended/install", post(mcp_store::recommended_mcp_install_handler))
+        .route("/api/mcp/recommended/status", get(mcp_store::recommended_mcp_status_handler))
+        .route("/api/mcp/recommended/cancel", post(mcp_store::recommended_mcp_cancel_handler))
+        .route("/api/mcp/recommended/uninstall", post(mcp_store::recommended_mcp_uninstall_handler))
         .route("/api/skills", get(skills::skills_list_handler))
         .route("/api/skills/get", post(skills::skills_get_handler))
         .route("/api/skills/sync_schema", post(skills::skills_sync_schema_handler))

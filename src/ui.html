@@ -433,7 +433,7 @@ body[data-theme="light"],
     <div class="panel-title">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <h2><span lang-en>Settings</span><span lang-fa>تنظیمات</span></h2>
-      <span class="panel-slogan" style="margin-inline-start:auto;margin-left:auto;font-size:0.72rem;font-weight:500;letter-spacing:0.02em;color:var(--text-dim);opacity:0.5;user-select:none;">Speed by Decision, Power by LLM</span>
+      <span class="panel-slogan" style="margin-inline-start:auto;font-size:0.72rem;font-weight:500;letter-spacing:0.02em;color:var(--text-dim);opacity:0.5;user-select:none;">Speed by Decision, Power by LLM</span>
     </div>
     <div class="panel-body">
       <div class="tabs-rail">
@@ -1155,12 +1155,8 @@ body[data-theme="light"],
             </div>
             <div class="prov-add-row" style="display:flex;gap:.5rem;flex-wrap:wrap;">
               <button class="link-btn" onclick="openAddSkillModal()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <span id="skillsAddBtnText">Add Skill</span>
-              </button>
-              <button class="link-btn" onclick="openSkillEditor(null)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                <span id="skillsNewBtnText">Create Skill</span>
+                <span id="skillsAddBtnText">Add Skill</span>
               </button>
               <button class="dir-btn" onclick="loadSkillsList(true)" id="skillsRefreshBtn">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -1584,7 +1580,7 @@ body[data-theme="light"],
         </svg>
         <span class="terminal-title"><span lang-en>Project Management</span><span lang-fa>مدیریت پروژه</span></span>
         <span class="term-badge-count" id="mindHeaderBadge">0</span>
-        <span id="mindProjectLabel" style="font-size:0.75rem;color:var(--text-dim);font-weight:600;margin-left:4px;"></span>
+        <span id="mindProjectLabel" style="font-size:0.75rem;color:var(--text-dim);font-weight:600;margin-inline-start:4px;"></span>
       </div>
     </div>
 
@@ -1699,133 +1695,162 @@ body[data-theme="light"],
   </div>
 </div>
 
-<!-- Add Skill Modal (ZIP / Folder Drop) -->
+<!-- Unified Add / Create / Edit Skill Modal -->
 <div class="skill-modal-overlay" id="addSkillModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeAddSkillModal()">
-  <div class="skill-modal-box" onclick="event.stopPropagation()">
+  <div class="skill-modal-box mcp-modal-box" id="skillModalBox" onclick="event.stopPropagation()">
     <div class="skill-modal-head">
       <h4 id="addSkillModalTitle">Add Skill</h4>
     </div>
-    <div id="addSkillDropzone" class="skill-dropzone" onclick="document.getElementById('addSkillZipInput').click()">
-      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:.75;margin-bottom:.35rem;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-      <div id="addSkillDropHint" style="font-size:.8rem;color:var(--text);margin-bottom:.5rem;"></div>
-      <button type="button" class="dir-btn" id="addSkillPickZipBtn" onclick="event.stopPropagation();document.getElementById('addSkillZipInput').click()"></button>
-      <input type="file" id="addSkillZipInput" accept=".zip" style="display:none;" onchange="handleAddSkillZipPicked(this)" />
-    </div>
-    <div id="addSkillPwBox" style="display:none;margin-top:.75rem;">
-      <p id="addSkillPwHint" style="font-size:.77rem;color:var(--text-dim);margin-bottom:.4rem;"></p>
-      <div class="field" style="margin-top:0;">
-        <label id="addSkillPwLabel"></label>
-        <div class="pw-wrap">
-          <input type="password" id="addSkillPwInput" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();retryAddSkillWithPassword();}" />
-          <button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password">
-            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
+    <div class="mcp-modal-layout">
+      <div class="mcp-modal-tabs" id="skillModalTabs">
+        <button type="button" class="tab-btn active" id="skillTabBtnAdd" onclick="switchSkillModalTab('add')">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span id="skillTabLblAdd">Add Skill</span>
+        </button>
+        <button type="button" class="tab-btn" id="skillTabBtnCreate" onclick="switchSkillModalTab('create')">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span id="skillTabLblCreate">Create Skill</span>
+        </button>
+      </div>
+      <div class="mcp-modal-pane">
+        <div id="skillTabPaneAdd" class="mcp-tab-pane active">
+          <p id="addSkillIntroText" style="font-size:.77rem;color:var(--text-dim);line-height:1.55;margin:0 0 .75rem;"></p>
+          <div id="addSkillDropzone" class="skill-dropzone skill-dropzone-tall" onclick="document.getElementById('addSkillZipInput').click()">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:.75;margin-bottom:.45rem;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <div id="addSkillDropHint" style="font-size:.82rem;color:var(--text);margin-bottom:.6rem;"></div>
+            <button type="button" class="dir-btn" id="addSkillPickZipBtn" onclick="event.stopPropagation();document.getElementById('addSkillZipInput').click()"></button>
+            <input type="file" id="addSkillZipInput" accept=".zip" style="display:none;" onchange="handleAddSkillZipPicked(this)" />
+          </div>
+          <div id="addSkillPwBox" style="display:none;margin-top:.75rem;">
+            <p id="addSkillPwHint" style="font-size:.77rem;color:var(--text-dim);margin-bottom:.4rem;"></p>
+            <div class="field" style="margin-top:0;">
+              <label id="addSkillPwLabel"></label>
+              <div class="pw-wrap">
+                <input type="password" id="addSkillPwInput" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();retryAddSkillWithPassword();}" />
+                <button type="button" class="pw-eye-btn" onclick="togglePwVisibility(this)" aria-label="Toggle password">
+                  <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="skill-modal-foot">
+              <button type="button" class="dir-btn" onclick="closeAddSkillModal()" id="addSkillPwCancelBtn"></button>
+              <button type="button" class="btn-primary" onclick="retryAddSkillWithPassword()" id="addSkillPwUnlockBtn" style="padding:.4rem .85rem;border-radius:.45rem;font-size:.78rem;"></button>
+            </div>
+          </div>
+          <div id="addSkillStatusMsg" style="font-size:.76rem;color:#ef4444;margin-top:.5rem;display:none;"></div>
+        </div>
+        <div id="skillTabPaneCreate" class="mcp-tab-pane">
+          <input type="hidden" id="skillEditId" value="" />
+          <div class="field" style="margin-top:0;">
+            <label><span id="skillNameLbl"></span><span class="req-star">*</span></label>
+            <input type="text" id="skillEditName" maxlength="64" placeholder="e.g. code-reviewer" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label id="skillDescLbl"></label>
+            <input type="text" id="skillEditDesc" maxlength="180" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label id="skillBodyLbl"></label>
+            <textarea id="skillEditBody" rows="5" maxlength="8000" style="font-family:var(--font-mono,monospace);font-size:.76rem;"></textarea>
+          </div>
+          <div class="field">
+            <label id="skillAttachLbl"></label>
+            <div id="skillAttachDropzone" class="skill-dropzone" style="padding:.65rem .75rem;" onclick="document.getElementById('skillAttachInput').click()">
+              <span id="skillAttachHint" style="font-size:.76rem;color:var(--text-dim);"></span>
+              <input type="file" id="skillAttachInput" multiple accept=".md,.txt,.py,.js,.ts,.sh,.json,.yaml,.yml,.toml,.csv,.sql,.html,.css,.xml,.ini,.conf,.ps1,.bat" style="display:none;" onchange="handleSkillFilesPicked(this)" />
+            </div>
+            <div id="skillAttachedFilesList"></div>
+          </div>
+          <div id="createSkillErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
+          <div class="skill-modal-foot">
+            <button type="button" class="dir-btn" onclick="cancelSkillEditor()" id="skillCancelBtn"></button>
+            <button type="button" class="btn-primary" onclick="saveSkillFromEditor()" id="skillSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
+          </div>
         </div>
       </div>
-      <div class="skill-modal-foot">
-        <button type="button" class="dir-btn" onclick="closeAddSkillModal()" id="addSkillPwCancelBtn"></button>
-        <button type="button" class="btn-primary" onclick="retryAddSkillWithPassword()" id="addSkillPwUnlockBtn" style="padding:.4rem .85rem;border-radius:.45rem;font-size:.78rem;"></button>
-      </div>
-    </div>
-    <div id="addSkillStatusMsg" style="font-size:.76rem;color:#ef4444;margin-top:.5rem;display:none;"></div>
-  </div>
-</div>
-
-<!-- Create / Edit Skill Modal -->
-<div class="skill-modal-overlay" id="createSkillModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeSkillEditor()">
-  <div class="skill-modal-box" style="max-width:620px;" onclick="event.stopPropagation()">
-    <div class="skill-modal-head">
-      <h4 id="createSkillModalTitle">Create Skill</h4>
-    </div>
-    <input type="hidden" id="skillEditId" value="" />
-    <div class="field" style="margin-top:0;">
-      <label><span id="skillNameLbl"></span><span class="req-star">*</span></label>
-      <input type="text" id="skillEditName" maxlength="64" placeholder="e.g. code-reviewer" autocomplete="off" />
-    </div>
-    <div class="field">
-      <label id="skillDescLbl"></label>
-      <input type="text" id="skillEditDesc" maxlength="180" autocomplete="off" />
-    </div>
-    <div class="field">
-      <label id="skillBodyLbl"></label>
-      <textarea id="skillEditBody" rows="7" maxlength="8000" style="font-family:var(--font-mono,monospace);font-size:.76rem;"></textarea>
-    </div>
-    <div class="field">
-      <label id="skillAttachLbl"></label>
-      <div id="skillAttachDropzone" class="skill-dropzone" style="padding:.65rem .75rem;" onclick="document.getElementById('skillAttachInput').click()">
-        <span id="skillAttachHint" style="font-size:.76rem;color:var(--text-dim);"></span>
-        <input type="file" id="skillAttachInput" multiple accept=".md,.txt,.py,.js,.ts,.sh,.json,.yaml,.yml,.toml,.csv,.sql,.html,.css,.xml,.ini,.conf,.ps1,.bat" style="display:none;" onchange="handleSkillFilesPicked(this)" />
-      </div>
-      <div id="skillAttachedFilesList"></div>
-    </div>
-    <div id="createSkillErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
-    <div class="skill-modal-foot">
-      <button type="button" class="dir-btn" onclick="closeSkillEditor()" id="skillCancelBtn"></button>
-      <button type="button" class="btn-primary" onclick="saveSkillFromEditor()" id="skillSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
     </div>
   </div>
 </div>
 
 <!-- Add / Edit MCP Server Modal -->
 <div class="skill-modal-overlay" id="mcpModalOverlay" onclick="if(shouldCloseBackdrop(event,this,true))closeMcpModal()">
-  <div class="skill-modal-box" style="max-width:500px;" onclick="event.stopPropagation()">
+  <div class="skill-modal-box mcp-modal-box" id="mcpModalBox" onclick="event.stopPropagation()">
     <div class="skill-modal-head">
       <h4 id="mcpModalTitle">Add MCP Server</h4>
     </div>
-    <div class="skill-modal-body">
-      <div class="field" style="margin-top:0;">
-        <label for="mcpModalNameInput"><span id="mcpModalNameLbl">MCP Name</span> <span class="skill-req-star">*</span></label>
-        <input id="mcpModalNameInput" type="text" maxlength="64" placeholder="e.g. SQLite, Filesystem, GitHub" autocomplete="off" />
+    <div class="mcp-modal-layout" id="mcpModalLayout">
+      <div class="mcp-modal-tabs" id="mcpModalTabs">
+        <button type="button" class="tab-btn active" id="mcpTabBtnRecommended" onclick="switchMcpModalTab('recommended')">
+          <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span id="mcpTabLblRecommended">Recommended</span>
+        </button>
+        <button type="button" class="tab-btn" id="mcpTabBtnManual" onclick="switchMcpModalTab('manual')">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span id="mcpTabLblManual">Manual Add</span>
+        </button>
       </div>
-      <div class="field">
-        <label id="mcpModalTransportLbl">Transport</label>
-        <div class="decia-select-wrap" id="mcpModalTransWrap">
-          <input type="hidden" id="mcpModalTransportVal" value="stdio" />
-          <button type="button" class="decia-select-btn" id="mcpModalTransBtn" onclick="toggleMcpModalTransMenu(event)" style="height:36px;">
-            <span class="decia-select-label" id="mcpModalTransLabel">stdio (Local CLI command)</span>
-            <svg class="decia-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="decia-select-menu" id="mcpModalTransPop">
-            <button type="button" class="decia-select-opt selected" data-val="stdio" onclick="selectMcpModalTransport(event, 'stdio')">
-              <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
-              <span class="decia-select-opt-text">stdio (Local CLI command)</span>
-            </button>
-            <button type="button" class="decia-select-opt" data-val="sse" onclick="selectMcpModalTransport(event, 'sse')">
-              <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
-              <span class="decia-select-opt-text">Streamable HTTP / SSE (Remote endpoint)</span>
-            </button>
+      <div class="mcp-modal-pane">
+        <div id="mcpTabPaneRecommended" class="mcp-tab-pane active">
+          <div id="mcpRecommendedGrid" class="mcp-rec-grid"></div>
+        </div>
+        <div id="mcpTabPaneManual" class="mcp-tab-pane">
+          <div class="skill-modal-body">
+            <div class="field" style="margin-top:0;">
+              <label for="mcpModalNameInput"><span id="mcpModalNameLbl">MCP Name</span> <span class="skill-req-star">*</span></label>
+              <input id="mcpModalNameInput" type="text" maxlength="64" placeholder="e.g. SQLite, Filesystem, GitHub" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label id="mcpModalTransportLbl">Transport</label>
+              <div class="decia-select-wrap" id="mcpModalTransWrap">
+                <input type="hidden" id="mcpModalTransportVal" value="stdio" />
+                <button type="button" class="decia-select-btn" id="mcpModalTransBtn" onclick="toggleMcpModalTransMenu(event)" style="height:36px;">
+                  <span class="decia-select-label" id="mcpModalTransLabel">stdio (Local CLI command)</span>
+                  <svg class="decia-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="decia-select-menu" id="mcpModalTransPop">
+                  <button type="button" class="decia-select-opt selected" data-val="stdio" onclick="selectMcpModalTransport(event, 'stdio')">
+                    <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                    <span class="decia-select-opt-text">stdio (Local CLI command)</span>
+                  </button>
+                  <button type="button" class="decia-select-opt" data-val="sse" onclick="selectMcpModalTransport(event, 'sse')">
+                    <span class="decia-select-check"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+                    <span class="decia-select-opt-text">Streamable HTTP / SSE (Remote endpoint)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="mcpModalStdioFields">
+              <div class="field">
+                <label for="mcpModalCmdInput"><span id="mcpModalCmdLbl">Command</span> <span class="skill-req-star">*</span></label>
+                <input id="mcpModalCmdInput" type="text" maxlength="200" placeholder="e.g. npx, uvx, python3, node" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="mcpModalArgsInput" id="mcpModalArgsLbl">Arguments (optional)</label>
+                <input id="mcpModalArgsInput" type="text" maxlength="500" placeholder="-y @modelcontextprotocol/server-filesystem /path" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+              </div>
+            </div>
+            <div id="mcpModalSseFields" style="display:none;">
+              <div class="field">
+                <label for="mcpModalUrlInput"><span id="mcpModalUrlLbl">Server URL</span> <span class="skill-req-star">*</span></label>
+                <input id="mcpModalUrlInput" type="text" maxlength="500" placeholder="https://mcp-server.example.com or http://localhost:8000/sse" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-top:.85rem;padding-top:.7rem;border-top:1px solid rgba(255,255,255,0.06);flex-wrap:wrap;">
+              <button type="button" class="link-btn" id="mcpModalProbeBtn" onclick="probeMcpInModal()" style="font-size:.76rem;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                <span lang-en>Probe Server</span><span lang-fa>بررسی اتصال (Probe)</span>
+              </button>
+              <div id="mcpModalProbeStatus" style="font-size:.75rem;color:var(--text-dim);"></div>
+            </div>
+            <div id="mcpModalToolsArea" style="margin-top:.5rem;display:none;background:rgba(0,0,0,0.22);padding:.55rem .75rem;border-radius:.5rem;font-size:.74rem;border:1px solid rgba(255,255,255,0.06);"></div>
+          </div>
+          <div id="mcpModalErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
+          <div class="skill-modal-foot">
+            <button type="button" class="dir-btn" onclick="cancelMcpModal()" id="mcpModalCancelBtn"></button>
+            <button type="button" class="btn-primary" onclick="saveMcpFromModal()" id="mcpModalSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
           </div>
         </div>
       </div>
-      <div id="mcpModalStdioFields">
-        <div class="field">
-          <label for="mcpModalCmdInput"><span id="mcpModalCmdLbl">Command</span> <span class="skill-req-star">*</span></label>
-          <input id="mcpModalCmdInput" type="text" maxlength="200" placeholder="e.g. npx, uvx, python3, node" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="mcpModalArgsInput" id="mcpModalArgsLbl">Arguments (optional)</label>
-          <input id="mcpModalArgsInput" type="text" maxlength="500" placeholder="-y @modelcontextprotocol/server-filesystem /path" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
-        </div>
-      </div>
-      <div id="mcpModalSseFields" style="display:none;">
-        <div class="field">
-          <label for="mcpModalUrlInput"><span id="mcpModalUrlLbl">Server URL</span> <span class="skill-req-star">*</span></label>
-          <input id="mcpModalUrlInput" type="text" maxlength="500" placeholder="https://mcp-server.example.com or http://localhost:8000/sse" style="font-family:monospace;font-size:.8rem;" autocomplete="off" />
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-top:.85rem;padding-top:.7rem;border-top:1px solid rgba(255,255,255,0.06);flex-wrap:wrap;">
-        <button type="button" class="link-btn" id="mcpModalProbeBtn" onclick="probeMcpInModal()" style="font-size:.76rem;">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-          <span lang-en>Probe Server</span><span lang-fa>بررسی اتصال (Probe)</span>
-        </button>
-        <div id="mcpModalProbeStatus" style="font-size:.75rem;color:var(--text-dim);"></div>
-      </div>
-      <div id="mcpModalToolsArea" style="margin-top:.5rem;display:none;background:rgba(0,0,0,0.22);padding:.55rem .75rem;border-radius:.5rem;font-size:.74rem;border:1px solid rgba(255,255,255,0.06);"></div>
-    </div>
-    <div id="mcpModalErrMsg" style="font-size:.76rem;color:#ef4444;margin-top:.45rem;display:none;"></div>
-    <div class="skill-modal-foot">
-      <button type="button" class="dir-btn" onclick="closeMcpModal()" id="mcpModalCancelBtn"></button>
-      <button type="button" class="btn-primary" onclick="saveMcpFromModal()" id="mcpModalSaveBtn" style="padding:.4rem .9rem;border-radius:.45rem;font-size:.78rem;"></button>
     </div>
   </div>
 </div>
@@ -1988,6 +2013,28 @@ body[data-theme="light"],
           <span lang-en>Cancel</span><span lang-fa>انصراف</span>
         </button>
         <button type="button" class="btn-prompt-submit" id="purgeArchivedConfirmBtn" style="background:rgba(239,68,68,0.85);border-color:#ef4444;color:#fff;" disabled onclick="confirmPurgeArchived()">
+          <span lang-en>Confirm (5s)</span><span lang-fa>تایید (5s)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="depDeleteModal" style="z-index:100004;" onclick="if(shouldCloseBackdrop(event, this))closeDepDeleteModal()">
+  <div class="panel" style="max-width:440px !important;width:92vw !important;height:auto !important;min-height:0 !important;padding:0;overflow:hidden;" onclick="event.stopPropagation()">
+    <div class="panel-title">
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <svg class="anim-del-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><g class="anim-del-lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path class="anim-del-body" d="M19 8v12c0 1-1 2-2 2H7c-1 0-2-1-2-2V8"/><line class="anim-del-line" x1="10" y1="11" x2="10" y2="17"/><line class="anim-del-line" x1="14" y1="11" x2="14" y2="17"/></svg>
+        <h3 style="font-size:0.92rem;margin:0;color:#fca5a5;"><span lang-en>Linked Dependency Warning</span><span lang-fa>هشدار حذف وابستگی</span></h3>
+      </div>
+    </div>
+    <div style="padding:1rem 1.25rem;">
+      <p id="depDeleteMsg" style="font-size:0.82rem;color:var(--text);line-height:1.6;margin:0 0 1rem;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:0.6rem;border-top:1px solid var(--border);padding-top:0.8rem;">
+        <button type="button" class="btn-prompt-cancel" onclick="closeDepDeleteModal()">
+          <span lang-en>Cancel</span><span lang-fa>انصراف</span>
+        </button>
+        <button type="button" class="btn-prompt-submit" id="depDeleteConfirmBtn" style="background:rgba(239,68,68,0.85);border-color:#ef4444;color:#fff;" disabled onclick="confirmDepDelete()">
           <span lang-en>Confirm (5s)</span><span lang-fa>تایید (5s)</span>
         </button>
       </div>

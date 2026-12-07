@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "decia"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "candle-core",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "decia-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "decia",
  "tauri",

@@ -516,6 +516,132 @@ pub async fn llm_chat_native(
     messages: &[serde_json::Value],
     tools: Option<&[serde_json::Value]>,
 ) -> Result<NativeLlmTurn, String> {
+    llm_chat_native_with_phase::<fn(&str)>(client, url, auth, model, messages, tools, None).await
+}
+
+fn parse_sse_line_into_native(
+    line: &str,
+    accumulated: &mut String,
+    tc_map: &mut std::collections::BTreeMap<usize, (String, String, String)>,
+    last_usage: &mut Option<serde_json::Value>,
+    stream_done: &mut bool,
+    sse_error: &mut Option<String>,
+    in_think_tag: &mut bool,
+    set_phase: &mut impl FnMut(&'static str),
+) {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || !trimmed.starts_with("data:") {
+        return;
+    }
+    let data_str = trimmed.trim_start_matches("data:").trim();
+    if data_str == "[DONE]" {
+        *stream_done = true;
+        return;
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(data_str) {
+        if let Some(err_obj) = val.get("error") {
+            let msg = err_obj.get("message").and_then(|v| v.as_str()).unwrap_or("SSE stream error");
+            *sse_error = Some(msg.chars().take(240).collect());
+            return;
+        }
+        if let Some(u) = val.get("usage") {
+            if !u.is_null() {
+                *last_usage = Some(u.clone());
+            }
+        }
+        let has_reasoning = val.pointer("/choices/0/delta/reasoning_content")
+            .or_else(|| val.pointer("/choices/0/delta/reasoning"))
+            .or_else(|| val.pointer("/choices/0/delta/thinking"))
+            .and_then(|v| v.as_str())
+            .map_or(false, |s| !s.is_empty());
+        if has_reasoning {
+            set_phase("thinking");
+        }
+        if let Some(delta) = val.pointer("/choices/0/delta/content").and_then(|v| v.as_str()) {
+            accumulated.push_str(delta);
+            if !delta.is_empty() {
+                let low = delta.to_lowercase();
+                if low.contains("<think>") || low.contains("<thought>") || low.contains("<reasoning>") {
+                    *in_think_tag = true;
+                }
+                if *in_think_tag {
+                    set_phase("thinking");
+                    if low.contains("</think>") || low.contains("</thought>") || low.contains("</reasoning>") {
+                        *in_think_tag = false;
+                    }
+                } else {
+                    set_phase("typing");
+                }
+            }
+        }
+        if let Some(tc_arr) = val.pointer("/choices/0/delta/tool_calls").and_then(|v| v.as_array()) {
+            if !tc_arr.is_empty() {
+                set_phase("working");
+            }
+            for tc in tc_arr {
+                let idx = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let entry = tc_map.entry(idx).or_insert_with(|| (String::new(), String::new(), String::new()));
+                if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
+                    if !id.is_empty() { entry.0 = id.to_string(); }
+                }
+                if let Some(name) = tc.pointer("/function/name").and_then(|v| v.as_str()) {
+                    entry.1.push_str(name);
+                }
+                if let Some(args) = tc.pointer("/function/arguments").and_then(|v| v.as_str()) {
+                    entry.2.push_str(args);
+                }
+            }
+        }
+    }
+}
+
+fn parse_json_body_into_native(
+    body_str: &str,
+    accumulated: &mut String,
+    tc_map: &mut std::collections::BTreeMap<usize, (String, String, String)>,
+    last_usage: &mut Option<serde_json::Value>,
+    sse_error: &mut Option<String>,
+) {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body_str.trim()) {
+        if let Some(err_obj) = val.get("error") {
+            let msg = err_obj.get("message").and_then(|v| v.as_str()).unwrap_or("Provider error");
+            *sse_error = Some(msg.chars().take(240).collect());
+            return;
+        }
+        if let Some(u) = val.get("usage") {
+            if !u.is_null() {
+                *last_usage = Some(u.clone());
+            }
+        }
+        if let Some(content) = val.pointer("/choices/0/message/content").and_then(|v| v.as_str()) {
+            *accumulated = content.to_string();
+        }
+        if let Some(tc_arr) = val.pointer("/choices/0/message/tool_calls").and_then(|v| v.as_array()) {
+            for (idx, tc) in tc_arr.iter().enumerate() {
+                let id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let name = tc.pointer("/function/name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let args = tc.pointer("/function/arguments").and_then(|v| v.as_str()).unwrap_or("{}").to_string();
+                tc_map.insert(idx, (id, name, args));
+            }
+        }
+    }
+}
+
+/// Automatically retries without `tools` if a provider/model rejects the `tools` parameter,
+/// streams SSE with real-time phase callbacks (`working` / `thinking` / `typing`), and
+/// automatically falls back to non-streaming JSON if SSE is unsupported or fails before output.
+pub async fn llm_chat_native_with_phase<F>(
+    client: &Client,
+    url: &str,
+    auth: String,
+    model: &str,
+    messages: &[serde_json::Value],
+    tools: Option<&[serde_json::Value]>,
+    mut on_phase: Option<&mut F>,
+) -> Result<NativeLlmTurn, String>
+where
+    F: FnMut(&str),
+{
     let settings = crate::storage::read_settings();
     let max_retries = settings.model_provider_retries();
     let delay_secs = settings.model_provider_delay_secs();
@@ -532,18 +658,24 @@ pub async fn llm_chat_native(
     };
 
     let mut include_tools = tools.map_or(false, |t| !t.is_empty());
+    let mut use_stream = true;
+    let mut stream_fallback_used = false;
     let mut include_stream_options = true;
     let mut include_reasoning = true;
     let mut max_toks_opt: Option<u32> = Some(settings.response_max_tokens());
     let mut use_max_completion_tokens = false;
     let mut attempt = 0;
 
+    if let Some(cb) = on_phase.as_deref_mut() {
+        cb("working");
+    }
+
     while attempt < max_retries {
         let mut body = serde_json::json!({
             "model": model,
             "messages": messages,
             "temperature": 0.2,
-            "stream": true
+            "stream": use_stream
         });
         if let Some(mt) = max_toks_opt {
             if use_max_completion_tokens {
@@ -552,7 +684,7 @@ pub async fn llm_chat_native(
                 body["max_tokens"] = serde_json::json!(mt);
             }
         }
-        if include_stream_options {
+        if use_stream && include_stream_options {
             body["stream_options"] = serde_json::json!({"include_usage": true});
         }
         if include_tools {
@@ -591,11 +723,16 @@ pub async fn llm_chat_native(
 
         crate::model_caps::sanitize_payload_for_model(provider_id, model, &mut body);
 
+        let accept_hdr = if use_stream {
+            "text/event-stream, application/json"
+        } else {
+            "application/json"
+        };
         let mut req = client
             .post(url)
             .header("Authorization", auth.clone())
             .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream, application/json");
+            .header("Accept", accept_hdr);
 
         if url.contains("openrouter.ai") {
             req = req
@@ -605,97 +742,111 @@ pub async fn llm_chat_native(
                 .header("X-OpenRouter-Categories", "personal-agent");
         }
 
-        match tokio::time::timeout(std::time::Duration::from_secs(120), req.json(&body).send()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(180), req.json(&body).send()).await {
             Ok(Ok(r)) if r.status().is_success() => {
+                let content_type = r.headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_lowercase();
                 let mut accumulated = String::new();
-                let mut buffer = String::new();
                 let mut last_usage: Option<serde_json::Value> = None;
                 let mut tc_map: std::collections::BTreeMap<usize, (String, String, String)> = std::collections::BTreeMap::new();
-                let mut stream = r.bytes_stream();
                 let stream_start = std::time::Instant::now();
-                let mut stream_done = false;
                 let mut sse_error: Option<String> = None;
 
-                while let Ok(Some(chunk_res)) = tokio::time::timeout(std::time::Duration::from_secs(90), stream.next()).await {
-                    if stream_start.elapsed().as_secs() > 300 {
-                        break;
+                if !use_stream || content_type.contains("application/json") {
+                    match tokio::time::timeout(std::time::Duration::from_secs(180), r.text()).await {
+                        Ok(Ok(txt)) => {
+                            parse_json_body_into_native(&txt, &mut accumulated, &mut tc_map, &mut last_usage, &mut sse_error);
+                        }
+                        Ok(Err(e)) => {
+                            sse_error = Some(format!("response read error: {}", e));
+                        }
+                        Err(_) => {
+                            sse_error = Some("response read timeout".to_string());
+                        }
                     }
-                    let chunk = match chunk_res {
-                        Ok(c) => c,
-                        Err(e) => {
-                            if accumulated.is_empty() && tc_map.is_empty() {
-                                sse_error = Some(format!("stream read error: {}", e));
+                } else {
+                    let mut buffer = String::new();
+                    let mut stream = r.bytes_stream();
+                    let mut stream_done = false;
+                    let mut in_think_tag = false;
+                    let mut current_phase = "working";
+                    let mut set_phase = |next: &'static str| {
+                        if next != current_phase {
+                            current_phase = next;
+                            if let Some(cb) = on_phase.as_deref_mut() {
+                                cb(next);
                             }
-                            break;
                         }
                     };
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
 
-                    while let Some(idx) = buffer.find('\n') {
-                        let line = buffer[..idx].trim().to_string();
-                        buffer = buffer[idx + 1..].to_string();
-                        if line.is_empty() || !line.starts_with("data:") {
-                            continue;
-                        }
-                        let data_str = line.trim_start_matches("data:").trim();
-                        if data_str == "[DONE]" {
-                            stream_done = true;
+                    loop {
+                        if stream_start.elapsed().as_secs() > 360 {
+                            if accumulated.is_empty() && tc_map.is_empty() {
+                                sse_error = Some("stream overall timeout".to_string());
+                            }
                             break;
                         }
-                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(data_str) {
-                            if let Some(err_obj) = val.get("error") {
-                                let msg = err_obj.get("message").and_then(|v| v.as_str()).unwrap_or("SSE stream error");
-                                sse_error = Some(msg.chars().take(240).collect());
-                                break;
-                            }
-                            if let Some(u) = val.get("usage") {
-                                last_usage = Some(u.clone());
-                            }
-                            if let Some(delta) = val.pointer("/choices/0/delta/content").and_then(|v| v.as_str()) {
-                                accumulated.push_str(delta);
-                            }
-                            if let Some(tc_arr) = val.pointer("/choices/0/delta/tool_calls").and_then(|v| v.as_array()) {
-                                for tc in tc_arr {
-                                    let idx = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                                    let entry = tc_map.entry(idx).or_insert_with(|| (String::new(), String::new(), String::new()));
-                                    if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
-                                        if !id.is_empty() { entry.0 = id.to_string(); }
-                                    }
-                                    if let Some(name) = tc.pointer("/function/name").and_then(|v| v.as_str()) {
-                                        entry.1.push_str(name);
-                                    }
-                                    if let Some(args) = tc.pointer("/function/arguments").and_then(|v| v.as_str()) {
-                                        entry.2.push_str(args);
+                        match tokio::time::timeout(std::time::Duration::from_secs(180), stream.next()).await {
+                            Ok(Some(Ok(chunk))) => {
+                                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                                while let Some(idx) = buffer.find('\n') {
+                                    let line = buffer[..idx].to_string();
+                                    buffer = buffer[idx + 1..].to_string();
+                                    parse_sse_line_into_native(
+                                        &line,
+                                        &mut accumulated,
+                                        &mut tc_map,
+                                        &mut last_usage,
+                                        &mut stream_done,
+                                        &mut sse_error,
+                                        &mut in_think_tag,
+                                        &mut set_phase,
+                                    );
+                                    if stream_done || sse_error.is_some() {
+                                        break;
                                     }
                                 }
+                                if stream_done || sse_error.is_some() {
+                                    break;
+                                }
+                            }
+                            Ok(Some(Err(e))) => {
+                                if accumulated.is_empty() && tc_map.is_empty() {
+                                    sse_error = Some(format!("stream read error: {}", e));
+                                }
+                                break;
+                            }
+                            Ok(None) => break,
+                            Err(_) => {
+                                if accumulated.is_empty() && tc_map.is_empty() {
+                                    sse_error = Some("stream chunk timeout".to_string());
+                                }
+                                break;
                             }
                         }
                     }
-                    if stream_done { break; }
-                }
 
-                if let Some(err_obj) = serde_json::from_str::<serde_json::Value>(buffer.trim()).ok().and_then(|v| v.get("error").cloned()) {
-                    let msg = err_obj.get("message").and_then(|v| v.as_str()).unwrap_or("Provider error");
-                    sse_error = Some(msg.chars().take(240).collect());
-                }
+                    // Flush trailing line if stream ended without a final newline
+                    if !stream_done && sse_error.is_none() && buffer.trim().starts_with("data:") {
+                        let tail = std::mem::take(&mut buffer);
+                        parse_sse_line_into_native(
+                            &tail,
+                            &mut accumulated,
+                            &mut tc_map,
+                            &mut last_usage,
+                            &mut stream_done,
+                            &mut sse_error,
+                            &mut in_think_tag,
+                            &mut set_phase,
+                        );
+                    }
 
-                // Non-streaming JSON response fallback
-                if sse_error.is_none() && accumulated.trim().is_empty() && tc_map.is_empty() && !buffer.trim().is_empty() {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&buffer) {
-                        if let Some(u) = val.get("usage") {
-                            last_usage = Some(u.clone());
-                        }
-                        if let Some(content) = val.pointer("/choices/0/message/content").and_then(|v| v.as_str()) {
-                            accumulated = content.to_string();
-                        }
-                        if let Some(tc_arr) = val.pointer("/choices/0/message/tool_calls").and_then(|v| v.as_array()) {
-                            for (idx, tc) in tc_arr.iter().enumerate() {
-                                let id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                let name = tc.pointer("/function/name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                let args = tc.pointer("/function/arguments").and_then(|v| v.as_str()).unwrap_or("{}").to_string();
-                                tc_map.insert(idx, (id, name, args));
-                            }
-                        }
+                    // Non-streaming JSON response fallback if server sent JSON without application/json header
+                    if sse_error.is_none() && accumulated.trim().is_empty() && tc_map.is_empty() && !buffer.trim().is_empty() {
+                        parse_json_body_into_native(&buffer, &mut accumulated, &mut tc_map, &mut last_usage, &mut sse_error);
                     }
                 }
 
@@ -714,9 +865,16 @@ pub async fn llm_chat_native(
                 }
 
                 if sse_error.is_some() || (accumulated.trim().is_empty() && tool_calls.is_empty()) {
-                    attempt += 1;
                     let raw_err = sse_error.unwrap_or_else(|| "empty response from provider".to_string());
                     let is_rl = is_rate_limit_err(0, &raw_err.to_lowercase());
+                    if use_stream && !stream_fallback_used && !is_rl {
+                        eprintln!("[llm_chat_native] SSE failed ({}); falling back to non-streaming JSON", raw_err);
+                        use_stream = false;
+                        stream_fallback_used = true;
+                        include_stream_options = false;
+                        continue;
+                    }
+                    attempt += 1;
                     let err_msg = if is_rl { format!("RATE_LIMIT: {}", raw_err) } else { raw_err };
                     *chat_fail_last().lock().unwrap_or_else(|e| e.into_inner()) = Some(err_msg.clone());
                     if !is_rl && attempt < max_retries {
@@ -755,7 +913,13 @@ pub async fn llm_chat_native(
                     .map(|n| n.clamp(1, 30));
                 let err_txt = r.text().await.unwrap_or_default();
                 let err_low = err_txt.to_lowercase();
-                if include_stream_options && st == 400 && err_low.contains("stream_options") {
+                if use_stream && include_stream_options && st == 400 && err_low.contains("stream_options") {
+                    include_stream_options = false;
+                    continue;
+                }
+                if use_stream && !stream_fallback_used && st == 400 && err_low.contains("stream") {
+                    use_stream = false;
+                    stream_fallback_used = true;
                     include_stream_options = false;
                     continue;
                 }

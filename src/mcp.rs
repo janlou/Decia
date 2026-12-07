@@ -40,6 +40,8 @@ pub struct McpServerConfig {
     pub args: Option<Vec<String>>,
     pub url: Option<String>,
     pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_skill: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -213,24 +215,77 @@ fn parse_tools_from_json(val: &serde_json::Value) -> Vec<McpToolInfo> {
     out
 }
 
-/// Fetch MCP tools over stdio
+fn win_str_to_wsl(s: &str) -> String {
+    let norm = s.replace('\\', "/");
+    if norm.len() >= 3 && norm.as_bytes()[0].is_ascii_alphabetic() && norm.as_bytes()[1] == b':' && norm.as_bytes()[2] == b'/' {
+        let drive = (norm.as_bytes()[0] as char).to_ascii_lowercase();
+        return format!("/mnt/{}/{}", drive, &norm[3..]);
+    }
+    s.to_string()
+}
+
+fn translate_json_paths_to_wsl(val: &serde_json::Value) -> serde_json::Value {
+    match val {
+        serde_json::Value::String(s) => serde_json::Value::String(win_str_to_wsl(s)),
+        serde_json::Value::Array(arr) => serde_json::Value::Array(arr.iter().map(translate_json_paths_to_wsl).collect()),
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in map {
+                out.insert(k.clone(), translate_json_paths_to_wsl(v));
+            }
+            serde_json::Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+/// Fetch MCP tools over stdio; returns (Child, is_wsl).
+fn spawn_stdio_mcp(cmd_name: &str, args: Option<&Vec<String>>, cwd_opt: Option<&std::path::Path>) -> Result<(tokio::process::Child, bool), String> {
+    let build_cmd = |program: &str, extra_prefix: &[&str], arg_list: &[String]| {
+        let mut cmd = Command::new(program);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        if let Some(dir) = cwd_opt {
+            if dir.is_dir() {
+                cmd.current_dir(dir);
+            }
+        }
+        if !extra_prefix.is_empty() {
+            cmd.args(extra_prefix);
+        }
+        if !arg_list.is_empty() {
+            cmd.args(arg_list);
+        }
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        cmd
+    };
+
+    let raw_args: Vec<String> = args.cloned().unwrap_or_default();
+    let cmd_is_wsl = cmd_name.eq_ignore_ascii_case("wsl") || cmd_name.eq_ignore_ascii_case("wsl.exe");
+    match build_cmd(cmd_name, &[], &raw_args).spawn() {
+        Ok(child) => Ok((child, cmd_is_wsl)),
+        Err(orig_err) => {
+            #[cfg(windows)]
+            if orig_err.kind() == std::io::ErrorKind::NotFound {
+                let wsl_args: Vec<String> = raw_args.iter().map(|a| win_str_to_wsl(a)).collect();
+                if let Ok(child) = build_cmd("wsl", &["-e", cmd_name], &wsl_args).spawn() {
+                    return Ok((child, true));
+                }
+            }
+            Err(format!("Failed to spawn '{}': {}", cmd_name, orig_err))
+        }
+    }
+}
+
 async fn fetch_stdio_tools(cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, String> {
     let cmd_name = cfg.command.as_deref().unwrap_or("").trim();
     if cmd_name.is_empty() {
         return Err("No command specified for stdio MCP server".to_string());
     }
 
-    let mut cmd = Command::new(cmd_name);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    if let Some(args) = &cfg.args {
-        cmd.args(args);
-    }
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn '{}': {}", cmd_name, e))?;
+    let (mut child, _) = spawn_stdio_mcp(cmd_name, cfg.args.as_ref(), None)?;
     let mut stdin = child.stdin.take().ok_or_else(|| "Failed to open child stdin".to_string())?;
     let stdout = child.stdout.take().ok_or_else(|| "Failed to open child stdout".to_string())?;
     let mut reader = BufReader::new(stdout).lines();
@@ -400,7 +455,7 @@ async fn fetch_sse_tools(cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, Stri
 }
 
 /// Execute a specific MCP tool on the appropriate enabled MCP server
-pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value) -> Result<String, String> {
+pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
     let tool_name = full_name.strip_prefix("mcp:").unwrap_or(full_name);
     let settings = crate::storage::read_settings();
     let servers = settings.mcp_servers.unwrap_or_default();
@@ -409,7 +464,7 @@ pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value) ->
     for srv in &enabled_servers {
         if let Ok(tools) = fetch_server_tools(srv).await {
             if let Some(matched_tool) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_name)) {
-                return call_mcp_tool(srv, &matched_tool.name, args).await;
+                return call_mcp_tool(srv, &matched_tool.name, args, session_id).await;
             }
         }
     }
@@ -437,13 +492,13 @@ pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value) ->
 }
 
 /// Execute tool on a specific server config
-pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value) -> Result<String, String> {
+pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
     let timeout = Duration::from_secs(15);
     let t = cfg.transport.to_lowercase();
     let res = if t.contains("http") || t.contains("sse") {
-        tokio::time::timeout(timeout, call_http_tool(cfg, tool_name, args)).await
+        tokio::time::timeout(timeout, call_http_tool(cfg, tool_name, args, session_id)).await
     } else {
-        tokio::time::timeout(timeout, call_stdio_tool(cfg, tool_name, args)).await
+        tokio::time::timeout(timeout, call_stdio_tool(cfg, tool_name, args, session_id)).await
     };
 
     match res {
@@ -452,23 +507,34 @@ pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_
     }
 }
 
-async fn call_stdio_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value) -> Result<String, String> {
+struct PersistentStdioSession {
+    _child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    reader: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    next_id: u64,
+    sig: String,
+    is_wsl: bool,
+}
+
+static STDIO_POOL: std::sync::OnceLock<std::sync::Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<PersistentStdioSession>>>>> = std::sync::OnceLock::new();
+
+fn stdio_pool() -> &'static std::sync::Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<PersistentStdioSession>>>> {
+    STDIO_POOL.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn cfg_signature(cfg: &McpServerConfig, cwd: &std::path::Path) -> String {
+    let cmd = cfg.command.as_deref().unwrap_or("").trim();
+    let args = cfg.args.as_ref().map(|a| a.join("\0")).unwrap_or_default();
+    format!("{}\0{}\0{}", cmd, args, cwd.to_string_lossy())
+}
+
+async fn spawn_persistent_session(cfg: &McpServerConfig, cwd: &std::path::Path) -> Result<PersistentStdioSession, String> {
     let cmd_name = cfg.command.as_deref().unwrap_or("").trim();
     if cmd_name.is_empty() {
         return Err("No command specified for stdio MCP server".to_string());
     }
 
-    let mut cmd = Command::new(cmd_name);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    if let Some(cmd_args) = &cfg.args {
-        cmd.args(cmd_args);
-    }
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn '{}': {}", cmd_name, e))?;
+    let (mut child, is_wsl) = spawn_stdio_mcp(cmd_name, cfg.args.as_ref(), Some(cwd))?;
     let mut stdin = child.stdin.take().ok_or_else(|| "Failed to open child stdin".to_string())?;
     let stdout = child.stdout.take().ok_or_else(|| "Failed to open child stdout".to_string())?;
     let mut reader = BufReader::new(stdout).lines();
@@ -501,32 +567,104 @@ async fn call_stdio_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_js
     let _ = stdin.write_all(nline.as_bytes()).await;
     let _ = stdin.flush().await;
 
-    let call_req = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {
-            "name": tool_name,
-            "arguments": args
-        }
-    });
-    let mut cline = call_req.to_string();
-    cline.push('\n');
-    stdin.write_all(cline.as_bytes()).await.map_err(|e| format!("Write tools/call error: {}", e))?;
-    stdin.flush().await.map_err(|e| format!("Flush error: {}", e))?;
-
-    let call_resp = reader.next_line().await
-        .map_err(|e| format!("Read tools/call error: {}", e))?
-        .ok_or_else(|| "MCP process did not reply to tools/call".to_string())?;
-
-    let val: serde_json::Value = serde_json::from_str(&call_resp)
-        .map_err(|e| format!("Invalid JSON-RPC call reply: {}", e))?;
-
-    let _ = child.kill().await;
-    format_mcp_call_result(&val, tool_name)
+    Ok(PersistentStdioSession {
+        _child: child,
+        stdin,
+        reader,
+        next_id: 2,
+        sig: cfg_signature(cfg, cwd),
+        is_wsl,
+    })
 }
 
-async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value) -> Result<String, String> {
+async fn call_stdio_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
+    let proj_dir = crate::projects::session_project_path(session_id);
+    if !proj_dir.exists() {
+        let _ = std::fs::create_dir_all(&proj_dir);
+    }
+    let sig = cfg_signature(cfg, &proj_dir);
+    for attempt in 0..2 {
+        let existing_arc = {
+            let pool = stdio_pool().lock().unwrap_or_else(|e| e.into_inner());
+            pool.get(&cfg.id).cloned()
+        };
+
+        let session_arc = if let Some(arc) = existing_arc {
+            let sig_matches = {
+                let guard = arc.lock().await;
+                guard.sig == sig
+            };
+            if sig_matches {
+                arc
+            } else {
+                let fresh = spawn_persistent_session(cfg, &proj_dir).await?;
+                let new_arc = std::sync::Arc::new(tokio::sync::Mutex::new(fresh));
+                let mut pool = stdio_pool().lock().unwrap_or_else(|e| e.into_inner());
+                pool.insert(cfg.id.clone(), new_arc.clone());
+                new_arc
+            }
+        } else {
+            let fresh = spawn_persistent_session(cfg, &proj_dir).await?;
+            let new_arc = std::sync::Arc::new(tokio::sync::Mutex::new(fresh));
+            let mut pool = stdio_pool().lock().unwrap_or_else(|e| e.into_inner());
+            pool.insert(cfg.id.clone(), new_arc.clone());
+            new_arc
+        };
+
+        let call_res: Result<String, String> = {
+            let mut sess = session_arc.lock().await;
+            let req_id = sess.next_id;
+            sess.next_id += 1;
+            let effective_args = if sess.is_wsl {
+                translate_json_paths_to_wsl(args)
+            } else {
+                args.clone()
+            };
+            let call_req = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "tools/call",
+                "params": {
+                    "name": tool_name,
+                    "arguments": effective_args
+                }
+            });
+            let mut cline = call_req.to_string();
+            cline.push('\n');
+            if let Err(e) = sess.stdin.write_all(cline.as_bytes()).await {
+                Err(format!("Write tools/call error: {}", e))
+            } else if let Err(e) = sess.stdin.flush().await {
+                Err(format!("Flush error: {}", e))
+            } else {
+                match sess.reader.next_line().await {
+                    Ok(Some(call_resp)) => Ok(call_resp),
+                    Ok(None) => Err("MCP process did not reply to tools/call".to_string()),
+                    Err(e) => Err(format!("Read tools/call error: {}", e)),
+                }
+            }
+        };
+
+        match call_res {
+            Ok(call_resp) => {
+                let val: serde_json::Value = serde_json::from_str(&call_resp)
+                    .map_err(|e| format!("Invalid JSON-RPC call reply: {}", e))?;
+                return format_mcp_call_result(&val, tool_name, session_id);
+            }
+            Err(err) => {
+                {
+                    let mut pool = stdio_pool().lock().unwrap_or_else(|e| e.into_inner());
+                    pool.remove(&cfg.id);
+                }
+                if attempt == 1 {
+                    return Err(err);
+                }
+            }
+        }
+    }
+    Err("MCP stdio call failed".to_string())
+}
+
+async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
     let url_str = cfg.url.as_deref().unwrap_or("").trim();
     if url_str.is_empty() {
         return Err("No URL specified for SSE/HTTP MCP server".to_string());
@@ -561,7 +699,7 @@ async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_jso
         return Err(format!("Server returned HTTP {}", status));
     }
 
-    let session_id = resp.headers()
+    let http_session_id = resp.headers()
         .get("mcp-session-id")
         .and_then(|h| h.to_str().ok())
         .map(|s| s.to_string());
@@ -576,7 +714,7 @@ async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_jso
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .json(&notif_req);
-    if let Some(ref sid) = session_id {
+    if let Some(ref sid) = http_session_id {
         notif_builder = notif_builder.header("mcp-session-id", sid);
     }
     let _ = notif_builder.send().await;
@@ -595,7 +733,7 @@ async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_jso
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .json(&call_req);
-    if let Some(ref sid) = session_id {
+    if let Some(ref sid) = http_session_id {
         call_builder = call_builder.header("mcp-session-id", sid);
     }
 
@@ -612,10 +750,10 @@ async fn call_http_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_jso
     let val = extract_json_rpc(&body_text)
         .ok_or_else(|| format!("Invalid JSON response: {}", body_text.chars().take(120).collect::<String>()))?;
 
-    format_mcp_call_result(&val, tool_name)
+    format_mcp_call_result(&val, tool_name, session_id)
 }
 
-fn format_mcp_call_result(val: &serde_json::Value, tool_name: &str) -> Result<String, String> {
+fn format_mcp_call_result(val: &serde_json::Value, tool_name: &str, session_id: &str) -> Result<String, String> {
     if let Some(err_obj) = val.get("error") {
         let msg = err_obj.get("message").and_then(|m| m.as_str()).unwrap_or("Server returned JSON-RPC error");
         return Err(msg.to_string());
@@ -645,7 +783,12 @@ fn format_mcp_call_result(val: &serde_json::Value, tool_name: &str) -> Result<St
                 if let Some(b64_data) = item.get("data").and_then(|d| d.as_str()) {
                     let mime = item.get("mimeType").and_then(|m| m.as_str()).unwrap_or("image/png");
                     let ext = if mime.contains("jpeg") || mime.contains("jpg") { "jpg" } else { "png" };
-                    let snapshots_dir = crate::storage::data_dir().join("sessions").join("snapshots");
+                    let proj_dir = crate::projects::session_project_path(session_id);
+                    let snapshots_dir = if proj_dir.is_dir() {
+                        proj_dir.join(".shots")
+                    } else {
+                        std::env::temp_dir().join("decia_mcp_shots")
+                    };
                     let _ = std::fs::create_dir_all(&snapshots_dir);
                     let filename = format!("snapshot_{}.{}", crate::sessions::now_ms(), ext);
                     let target_path = snapshots_dir.join(&filename);

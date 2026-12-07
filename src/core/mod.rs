@@ -527,7 +527,7 @@ async fn execute_single_native_tool(
     }
 
     let res: Result<String, String> = if exec_name.starts_with("mcp:") {
-        crate::mcp::call_mcp_tool_by_name(&exec_name, &tc.arguments).await
+        crate::mcp::call_mcp_tool_by_name(&exec_name, &tc.arguments, session_id).await
     } else if exec_name == "run_terminal_command" {
         let cmd_str = args.first().map(String::as_str).unwrap_or("");
         let cwd_opt = args.get(1).map(String::as_str);
@@ -846,7 +846,13 @@ async fn run_native_tool_loop(
             }));
         }
 
-        let turn = match crate::decision::llm_chat_native(client, url, auth.to_string(), model, &messages, tools_opt).await {
+        let mut emit_phase = |phase: &str| {
+            emit(serde_json::json!({
+                "ev": "llm_phase",
+                "phase": phase
+            }));
+        };
+        let turn = match crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, &messages, tools_opt, Some(&mut emit_phase)).await {
             Ok(t) => t,
             Err(err_msg) => {
                 if !session_id.is_empty() {
@@ -1226,7 +1232,13 @@ async fn run_native_tool_loop(
             "role": "user",
             "content": "Do NOT call any more tools. Summarize the completed changes, tool results, and final outcome concisely for the user."
         }));
-        if let Ok(synth) = crate::decision::llm_chat_native(client, url, auth.to_string(), model, &messages, tools_opt).await {
+        let mut emit_phase = |phase: &str| {
+            emit(serde_json::json!({
+                "ev": "llm_phase",
+                "phase": phase
+            }));
+        };
+        if let Ok(synth) = crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, &messages, tools_opt, Some(&mut emit_phase)).await {
             if !synth.content.trim().is_empty() {
                 final_reply = synth.content;
             }
@@ -4050,7 +4062,6 @@ pub async fn run_agent_flow_once(
         _ => &message,
     };
     let user_lang = settings.resolve_lang(user_lang_msg);
-    let is_user_fa = user_lang.is_fa();
     // intake normalization: Arabic-keyboard forms (ك ي ة) are folded to their
     // Persian equivalents ONCE so every downstream stage (stage1/2/3, exec,
     // recovery, LLM) sees the same cleaned text
@@ -4587,7 +4598,7 @@ pub async fn run_agent_flow_once(
                 let retries = settings.agent_retries.unwrap_or(2).clamp(1, 5) as usize;
                 let mut attempts = 1;
                 emit(serde_json::json!({"ev": "tool_start", "tool": &action, "args": &args_vec}));
-                let mut res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args).await;
+                let mut res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await;
 
                 while res.is_err() && attempts < retries {
                     let err_msg = res.unwrap_err();
@@ -4614,7 +4625,7 @@ pub async fn run_agent_flow_once(
                     }
                     attempts += 1;
                     emit(serde_json::json!({"ev": "tool_start", "tool": &action, "args": &args_vec}));
-                    res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args).await;
+                    res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await;
                 }
 
                 match res {
