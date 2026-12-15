@@ -556,10 +556,62 @@ pub async fn set_projects_dir(Json(payload): Json<serde_json::Value>) -> Json<se
 pub async fn browse_projects_dir() -> Json<serde_json::Value> {
     let os = std::env::consts::OS;
     if os == "windows" {
-        let ps_code = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = 'Select Decia Projects Directory'; $f.ShowNewFolderButton = $true; $top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath } else { Write-Output '__CANCEL__' }";
-        let mut cmd = create_hidden_command("powershell");
-        cmd.args(["-Sta", "-NoProfile", "-Command", ps_code]);
-        if let Ok(out) = cmd.output() {
+        let res = tokio::task::spawn_blocking(|| {
+            #[cfg(windows)]
+            let owner_hwnd = {
+                unsafe extern "system" {
+                    fn EnableWindow(hWnd: isize, bEnable: i32) -> i32;
+                }
+                let h = get_app_hwnd();
+                if h != 0 {
+                    unsafe { EnableWindow(h, 0); }
+                }
+                h
+            };
+            #[cfg(windows)]
+            struct EnableGuard(isize);
+            #[cfg(windows)]
+            impl Drop for EnableGuard {
+                fn drop(&mut self) {
+                    if self.0 != 0 {
+                        unsafe extern "system" {
+                            fn EnableWindow(hWnd: isize, bEnable: i32) -> i32;
+                        }
+                        unsafe { EnableWindow(self.0, 1); }
+                        focus_app_window_hwnd(self.0);
+                    }
+                }
+            }
+            #[cfg(windows)]
+            let _guard = EnableGuard(owner_hwnd);
+
+            #[cfg(windows)]
+            let owner_arg = owner_hwnd;
+            #[cfg(not(windows))]
+            let owner_arg = 0isize;
+
+            let ps_code = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; \
+                 $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
+                 $f.Description = 'Select Project Folder'; \
+                 $f.ShowNewFolderButton = $true; \
+                 $hwnd = {hwnd}; \
+                 if ($hwnd -ne 0) {{ \
+                   Add-Type -TypeDefinition 'using System; using System.Windows.Forms; public class DeciaWin32Owner : IWin32Window {{ public IntPtr Handle {{ get; private set; }} public DeciaWin32Owner(long h) {{ Handle = new IntPtr(h); }} }}' -ReferencedAssemblies System.Windows.Forms; \
+                   $owner = New-Object DeciaWin32Owner $hwnd; \
+                 }} else {{ \
+                   $owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; \
+                 }}; \
+                 if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $f.SelectedPath }} else {{ Write-Output '__CANCEL__' }}",
+                hwnd = owner_arg
+            );
+            let mut cmd = create_hidden_command("powershell");
+            cmd.args(["-Sta", "-NoProfile", "-Command", &ps_code]);
+            cmd.output()
+        })
+        .await;
+
+        if let Ok(Ok(out)) = res {
             if out.status.success() {
                 let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
                 if chosen == "__CANCEL__" {
@@ -1834,18 +1886,14 @@ pub fn check_path_existence(raw_path: &str, session_id: Option<&str>) -> (bool, 
         }
     }
 
-    // 4. Session project directory check
+    // 4. Session project directory check (SQLite-backed project path)
     if let Some(sid) = session_id {
         if !sid.is_empty() {
-            let session_file = crate::sessions::sessions_dir().join(format!("{}.json", sid));
-            if let Ok(content) = fs::read_to_string(&session_file) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
-                    if let Some(proj_dir) = v.get("project_path").and_then(|p| p.as_str()) {
-                        let candidate = std::path::Path::new(proj_dir).join(s);
-                        if candidate.exists() {
-                            return (true, candidate.is_dir());
-                        }
-                    }
+            let proj_path = crate::projects::session_project_path(sid);
+            if proj_path.exists() && proj_path.is_dir() {
+                let candidate = proj_path.join(s);
+                if candidate.exists() {
+                    return (true, candidate.is_dir());
                 }
             }
         }
@@ -1881,6 +1929,169 @@ pub struct InspectTokensBatchReq {
     pub session_id: Option<String>,
 }
 
+fn find_exact_file_in_project_dir(root: &std::path::Path, file_name: &str) -> Option<std::path::PathBuf> {
+    if file_name.is_empty() || file_name.contains('/') || file_name.contains('\\') || !root.is_dir() {
+        return None;
+    }
+    let direct = root.join(file_name);
+    if direct.is_file() && !crate::sandbox::is_protected_decia_path(&direct.to_string_lossy()) {
+        return Some(direct);
+    }
+    let mut queue: std::collections::VecDeque<(std::path::PathBuf, usize)> = std::collections::VecDeque::new();
+    queue.push_back((root.to_path_buf(), 0));
+    let mut visited = 0usize;
+    while let Some((dir, depth)) = queue.pop_front() {
+        if depth > 8 || visited > 8000 {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > 8000 {
+                break;
+            }
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                if matches!(
+                    name.as_str(),
+                    ".git" | "node_modules" | "target" | ".venv" | "venv" | "__pycache__" | "dist" | "build"
+                ) {
+                    continue;
+                }
+                queue.push_back((p, depth + 1));
+            } else if p.is_file() && name == file_name && !crate::sandbox::is_protected_decia_path(&p.to_string_lossy()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+pub fn classify_project_preview_kind(path: &std::path::Path, size: u64) -> Option<&'static str> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "svg" | "gif" | "bmp" | "ico" | "avif" | "tif" | "tiff"
+    ) {
+        if size <= 25 * 1024 * 1024 {
+            return Some("image");
+        }
+        return None;
+    }
+    if matches!(ext.as_str(), "glb" | "gltf" | "obj" | "stl" | "ply") {
+        if size <= 30 * 1024 * 1024 {
+            return Some("model3d");
+        }
+        return None;
+    }
+    const MAX_TEXT_PREVIEW_BYTES: u64 = 512 * 1024;
+    if size <= MAX_TEXT_PREVIEW_BYTES {
+        let known_text = matches!(
+            ext.as_str(),
+            "txt" | "md" | "markdown" | "rs" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx"
+                | "json" | "jsonc" | "toml" | "yaml" | "yml" | "xml" | "html" | "htm" | "css"
+                | "scss" | "less" | "py" | "go" | "java" | "kt" | "c" | "h" | "cpp" | "hpp"
+                | "cs" | "rb" | "php" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "sql"
+                | "csv" | "tsv" | "ini" | "cfg" | "conf" | "env" | "log" | "lock" | "gitignore"
+                | "dockerfile" | "makefile" | "vue" | "svelte" | "astro" | "prisma" | "graphql"
+                | "proto" | "glsl" | "wgsl" | "hlsl"
+        );
+        if let Ok(mut f) = fs::File::open(path) {
+            use std::io::Read;
+            let mut buf = [0u8; 4096];
+            if let Ok(n) = f.read(&mut buf) {
+                let slice = &buf[..n];
+                let has_nul = slice.contains(&0);
+                if !has_nul && (known_text || std::str::from_utf8(slice).is_ok()) {
+                    return Some("text");
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn resolve_file_in_session_project(
+    session_id: Option<&str>,
+    name: &str,
+    raw_path: &str,
+) -> Option<std::path::PathBuf> {
+    let sid = session_id.unwrap_or("").trim();
+    let proj_dir = if !sid.is_empty() {
+        crate::projects::session_project_path(sid)
+    } else {
+        std::path::PathBuf::new()
+    };
+
+    let clean_path = raw_path.trim().trim_matches('"').trim_matches('\'').trim();
+    if !clean_path.is_empty() && (clean_path.contains('/') || clean_path.contains('\\')) {
+        let direct = crate::tools::resolve_target_path(clean_path);
+        if direct.is_file() && !crate::sandbox::is_protected_decia_path(&direct.to_string_lossy()) {
+            return Some(direct);
+        }
+        if proj_dir.is_dir() {
+            let joined = proj_dir.join(clean_path.trim_start_matches(['/', '\\']));
+            if joined.is_file() && !crate::sandbox::is_protected_decia_path(&joined.to_string_lossy()) {
+                return Some(joined);
+            }
+        }
+    }
+
+    let clean_name = name.trim().trim_matches('"').trim_matches('\'').trim();
+    let target_name = if !clean_name.is_empty() && !clean_name.contains('/') && !clean_name.contains('\\') {
+        clean_name
+    } else if !clean_path.is_empty() && !clean_path.contains('/') && !clean_path.contains('\\') {
+        clean_path
+    } else {
+        ""
+    };
+
+    if !target_name.is_empty() && proj_dir.is_dir() {
+        if let Some(found) = find_exact_file_in_project_dir(&proj_dir, target_name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+pub async fn resolve_project_file_handler(
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Json<serde_json::Value> {
+    let sid = q.get("session_id").map(|s| s.as_str());
+    let name = q.get("name").map(|s| s.as_str()).unwrap_or("");
+    let path_arg = q.get("path").map(|s| s.as_str()).unwrap_or("");
+
+    if let Some(found) = resolve_file_in_session_project(sid, name, path_arg) {
+        let size = fs::metadata(&found).map(|m| m.len()).unwrap_or(0);
+        let preview_kind = classify_project_preview_kind(&found, size);
+        let ext = found
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let file_name = found
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        return Json(serde_json::json!({
+            "ok": true,
+            "found": true,
+            "path": found.to_string_lossy().to_string(),
+            "name": file_name,
+            "ext": ext,
+            "size": size,
+            "preview_kind": preview_kind
+        }));
+    }
+    Json(serde_json::json!({ "ok": true, "found": false }))
+}
+
 pub fn inspect_single_token(token: &str, session_id: Option<&str>) -> serde_json::Value {
     let clean = token.trim();
     if is_command_token(clean) {
@@ -1895,8 +2106,33 @@ pub fn inspect_single_token(token: &str, session_id: Option<&str>) -> serde_json
         });
     }
 
-    let (exists, is_dir) = check_path_existence(clean, session_id);
+    let (mut exists, is_dir) = check_path_existence(clean, session_id);
     let is_std_drive = is_standard_drive_or_root_path(clean);
+    let mut resolved_path: Option<String> = None;
+    let mut preview_kind: Option<&'static str> = None;
+
+    if exists && !is_dir {
+        let p = crate::tools::resolve_target_path(clean);
+        if p.is_file() && !crate::sandbox::is_protected_decia_path(&p.to_string_lossy()) {
+            let sz = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            preview_kind = classify_project_preview_kind(&p, sz);
+            resolved_path = Some(p.to_string_lossy().to_string());
+        } else if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
+            let candidate = crate::projects::session_project_path(sid).join(clean);
+            if candidate.is_file() && !crate::sandbox::is_protected_decia_path(&candidate.to_string_lossy()) {
+                let sz = fs::metadata(&candidate).map(|m| m.len()).unwrap_or(0);
+                preview_kind = classify_project_preview_kind(&candidate, sz);
+                resolved_path = Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    } else if !exists && !is_std_drive && !clean.contains('/') && !clean.contains('\\') && clean.contains('.') {
+        if let Some(found) = resolve_file_in_session_project(session_id, clean, "") {
+            exists = true;
+            let sz = fs::metadata(&found).map(|m| m.len()).unwrap_or(0);
+            preview_kind = classify_project_preview_kind(&found, sz);
+            resolved_path = Some(found.to_string_lossy().to_string());
+        }
+    }
 
     let kind = if exists {
         if is_dir { "folder" } else { "file" }
@@ -1920,6 +2156,8 @@ pub fn inspect_single_token(token: &str, session_id: Option<&str>) -> serde_json
         "is_dir": is_dir,
         "is_standard_drive": is_std_drive,
         "can_open": can_open,
+        "resolved_path": resolved_path,
+        "preview_kind": preview_kind,
     })
 }
 

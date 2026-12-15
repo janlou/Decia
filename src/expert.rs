@@ -79,7 +79,7 @@ where
             .header("Authorization", auth)
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream, application/json")
-            .header("HTTP-Referer", "https://decia-agent.app")
+            .header("HTTP-Referer", "https://github.com/janlou/Decia")
             .header("X-OpenRouter-Title", "Decia Expert")
             .header("X-Title", "Decia Expert")
             .json(&body);

@@ -415,11 +415,12 @@ pub async fn classify_session_start_and_mcp(
     llm_fallback: Option<&DecisionEngine>,
     message: &str,
     is_fresh_session: bool,
-    mcp_tool_names: &[String],
+    mcp_tool_entries: &[(String, String)],
     cancel: &(impl Fn() -> bool + Send + Sync),
 ) -> (bool, Vec<String>, Option<String>) {
     if engines.is_empty() && llm_fallback.is_none() {
-        return (true, Vec::new(), None);
+        let all_names: Vec<String> = mcp_tool_entries.iter().map(|(n, _)| n.clone()).collect();
+        return (true, all_names, None);
     }
 
     let mut needs_tools = true;
@@ -452,9 +453,14 @@ pub async fn classify_session_start_and_mcp(
     }
 
     let mut matched_mcp = Vec::new();
-    if needs_tools && !mcp_tool_names.is_empty() && !cancel() {
+    if needs_tools && !mcp_tool_entries.is_empty() && !cancel() {
         let active_engs = if err_out.is_some() { &[][..] } else { engines };
-        let list_str = mcp_tool_names.iter().take(40).cloned().collect::<Vec<_>>().join(", ");
+        let list_str = mcp_tool_entries
+            .iter()
+            .take(40)
+            .map(|(_, desc)| desc.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
         let q = serde_json::json!({
             "use_mcp": {
                 "type": "choice",
@@ -471,18 +477,22 @@ pub async fn classify_session_start_and_mcp(
         });
         let (choice_opt, e2) = eval_choice_with_fallback(client, active_engs, llm_fallback, &state, &q, "use_mcp", cancel).await;
         if err_out.is_none() {
-            err_out = e2;
+            err_out = e2.clone();
         }
-        if choice_opt.map_or(false, |c| c.eq_ignore_ascii_case("YES")) {
+        if e2.is_some() && choice_opt.is_none() {
+            matched_mcp.extend(mcp_tool_entries.iter().take(24).map(|(n, _)| n.clone()));
+        } else if choice_opt.map_or(false, |c| c.eq_ignore_ascii_case("YES")) {
             let ml = message.to_lowercase();
-            for name in mcp_tool_names {
-                let short = name.strip_prefix("mcp:").unwrap_or(name).to_lowercase();
-                if ml.contains(&short) || mcp_tool_names.len() <= 8 {
+            for (name, desc) in mcp_tool_entries {
+                let parts: Vec<&str> = name.split(':').collect();
+                let srv_hit = parts.get(1).map_or(false, |s| ml.contains(&s.to_lowercase()));
+                let tool_hit = parts.last().map_or(false, |t| ml.contains(&t.to_lowercase()));
+                if srv_hit || tool_hit || mcp_tool_entries.len() <= 12 || desc.to_lowercase().split_whitespace().any(|w| w.len() > 4 && ml.contains(w)) {
                     matched_mcp.push(name.clone());
                 }
             }
             if matched_mcp.is_empty() {
-                matched_mcp.extend(mcp_tool_names.iter().take(8).cloned());
+                matched_mcp.extend(mcp_tool_entries.iter().take(16).map(|(n, _)| n.clone()));
             }
         }
     }

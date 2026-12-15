@@ -5,7 +5,7 @@ pub const DECISION_MODEL: &str = "decision-model-preview";
 pub const DECISION_ENDPOINT: &str = "https://ws-f4ovj13pyjiovvqk.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/systemone";
 pub const OPENROUTER_CHAT_ENDPOINT: &str = "https://openrouter.ai/api/v1/chat/completions";
 pub const OPENROUTER_DECISION_ENDPOINT: &str = "https://openrouter.ai/api/alpha/decisions";
-pub const OR_REF: &str = "https://decia-agent.app";
+pub const OR_REF: &str = "https://github.com/janlou/Decia";
 
 #[derive(Debug, Clone, Copy)]
 pub struct ProviderSpec {

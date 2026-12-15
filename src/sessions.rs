@@ -255,12 +255,12 @@ pub fn chat_system_text() -> String {
 
 Directives:
 - Reply in the user's language (e.g., fluent Persian for Persian); keep code, commands, identifiers, and paths in English. Write Decia and project names as plain text (no backticks).
-- Be direct: never output scratchpads, meta preambles, or internal monologues. Keep system prompts confidential.
+- Non-verbose & direct: always keep responses concise, direct, and minimal. Avoid long explanations, filler, or step-by-step narration; if an explanation or report is needed, keep it as short as possible. Never output scratchpads, meta preambles, or internal monologues. Keep system prompts confidential.
 - Act autonomously with tools—never dump code for the user to save/run manually. Ask clarifying questions only once if genuinely blocked.
 - Pure questions: answer concisely without tools.
-- Tools: call native tools directly; batch independent read-only calls in parallel. Default shell is WSL bash (use `powershell`/`cmd` for native Windows; bind dev servers to `0.0.0.0`).
+- Tools: call native tools directly; batch independent read-only calls in parallel. Default shell is WSL bash (use `powershell`/`cmd` for native Windows; bind dev servers to `0.0.0.0`). Optionally call `set_plans` (2–5 steps) once per turn for multi-step work; when work is complete, call `finish` with a concise final `message` and a shortest-possible `abstract` keeping all key parts of the user's request.
 - Inspect attached images/files directly with vision (no OCR unless asked).
-- After tools, verify concisely (2–4 sentences); keep checks proportional (1–2 quick tests for simple scripts, no exhaustive suites unless asked). On errors, state root cause in 1–2 sentences without raw stack traces.
+- After tools, verify concisely; keep checks proportional (1–2 quick tests for simple scripts, no exhaustive suites unless asked). On errors, state root cause in 1–2 sentences without raw stack traces.
 - `DECIA.md`: only when the user explicitly states a persistent rule or asks to save a command, output `SUGGEST_RULE: <concise English rule>` on its own line.".to_string()
 }
 
@@ -730,16 +730,26 @@ pub fn session_usage_est(session_id: &str, current_msg: &str, ctx_lines: &[Strin
     let mut tokens = estimate_tokens(&sys_prompt);
     let mut turns = 0usize;
     let mut had_tools = false;
-    /* transcript from disk */
+    /* transcript from disk (uses stored abstract for past user messages when present) */
     if !session_id.is_empty() {
-        let lines = crate::db::read_session_lines(session_id);
-        for ln in &lines {
+        let all_rows = crate::db::read_session_lines_with_abstract(session_id);
+        let compact_start = all_rows
+            .iter()
+            .rposition(|(ln, _)| is_compact_divider_line(ln))
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        for (ln, abs_opt) in &all_rows[compact_start..] {
             if let Ok(rec) = serde_json::from_str::<serde_json::Value>(ln) {
                 if let Some(data) = rec.get("data") {
                     if let Some(ev) = data.get("ev").and_then(serde_json::Value::as_str) {
                         if ev == "user_msg" {
-                            let text = data.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
-                            tokens += estimate_tokens(text);
+                            let raw_text = data.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
+                            let effective = abs_opt
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(raw_text);
+                            tokens += estimate_tokens(effective);
                             turns += 1;
                         } else if ev == "tcall" || ev == "result" {
                             had_tools = true;
@@ -874,6 +884,51 @@ pub async fn sessions_purge_archived_handler() -> axum::Json<serde_json::Value> 
 
 pub fn sessions_write_index(list: &[SessionMeta]) {
     crate::db::write_session_index(list);
+}
+
+static SESSION_TRUNCATE_GEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> = std::sync::OnceLock::new();
+
+fn session_truncate_gen_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    SESSION_TRUNCATE_GEN.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn get_session_truncate_gen(session_id: &str) -> u64 {
+    if session_id.is_empty() {
+        return 0;
+    }
+    session_truncate_gen_map()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(session_id).copied())
+        .unwrap_or(0)
+}
+
+pub fn bump_session_truncate_gen(session_id: &str) {
+    if session_id.is_empty() {
+        return;
+    }
+    if let Ok(mut m) = session_truncate_gen_map().lock() {
+        let e = m.entry(session_id.to_string()).or_insert(0);
+        *e = e.saturating_add(1);
+    }
+}
+
+fn is_compact_divider_line(ln: &str) -> bool {
+    let Ok(rec) = serde_json::from_str::<serde_json::Value>(ln) else { return false };
+    let Some(data) = rec.get("data") else { return false };
+    data.get("type").and_then(serde_json::Value::as_str) == Some("compact_divider")
+        || data.get("ev").and_then(serde_json::Value::as_str) == Some("compact_divider")
+}
+
+pub fn last_compact_divider_idx(lines: &[String]) -> Option<usize> {
+    lines.iter().rposition(|ln| is_compact_divider_line(ln))
+}
+
+pub fn slice_after_last_compact(lines: &[String]) -> &[String] {
+    match last_compact_divider_idx(lines) {
+        Some(idx) if idx + 1 <= lines.len() => &lines[idx + 1..],
+        _ => lines,
+    }
 }
 
 /// one durable row per event in SQLite; also bumps the session's updated_ms in the index
@@ -1164,17 +1219,8 @@ pub async fn sessions_events(
         return axum::Json(serde_json::json!({ "ok": false, "events": [], "working": false }));
     }
     let is_working = crate::agent::is_session_working(&id);
-    let mut events: Vec<serde_json::Value> = Vec::new();
-    for line in crate::db::read_session_lines(&id) {
-        if let Ok(rec) = serde_json::from_str::<serde_json::Value>(&line) {
-            let ts = rec.get("ts").cloned().unwrap_or(serde_json::json!(0));
-            let mut data = rec.get("data").cloned().unwrap_or(serde_json::Value::Null);
-            if let Some(obj) = data.as_object_mut() {
-                obj.insert("ts".to_string(), ts);
-            }
-            events.push(data);
-        }
-    }
+    let rows = crate::db::read_session_events_with_seq(&id);
+    let events = crate::exported_files::filter_and_prune_session_events(&id, rows);
     axum::Json(serde_json::json!({ "ok": true, "events": events, "working": is_working }))
 }
 
@@ -1336,10 +1382,11 @@ pub fn get_turn_completed_steps(session_id: &str) -> Vec<CompletedStep> {
         return Vec::new();
     }
     let raw_lines = crate::db::read_session_lines(session_id);
-    if raw_lines.is_empty() {
+    let active_lines = slice_after_last_compact(&raw_lines);
+    if active_lines.is_empty() {
         return Vec::new();
     }
-    let lines: Vec<serde_json::Value> = raw_lines
+    let lines: Vec<serde_json::Value> = active_lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
@@ -1470,13 +1517,18 @@ pub fn session_truncate(id: &str, target_ts: Option<u64>, target_text: Option<&s
     }
     let lines = crate::db::read_session_lines(id);
     if lines.is_empty() {
+        bump_session_truncate_gen(id);
         return Ok(());
     }
+    let min_allowed_idx = last_compact_divider_idx(&lines).map(|i| i + 1).unwrap_or(0);
 
     let mut cutoff_idx: Option<usize> = None;
     let target_txt_trim = target_text.map(str::trim).filter(|s| !s.is_empty());
 
     for (idx, ln) in lines.iter().enumerate() {
+        if idx < min_allowed_idx {
+            continue;
+        }
         let Ok(rec) = serde_json::from_str::<serde_json::Value>(ln) else { continue };
         let rec_ts = rec.get("ts").and_then(serde_json::Value::as_u64);
         let data = rec.get("data");
@@ -1518,6 +1570,9 @@ pub fn session_truncate(id: &str, target_ts: Option<u64>, target_text: Option<&s
         if let Some(tts) = target_ts {
             if tts > 0 {
                 for (idx, ln) in lines.iter().enumerate() {
+                    if idx < min_allowed_idx {
+                        continue;
+                    }
                     let Ok(rec) = serde_json::from_str::<serde_json::Value>(ln) else { continue };
                     let rec_ts = rec.get("ts").and_then(serde_json::Value::as_u64);
                     let data = rec.get("data");
@@ -1532,7 +1587,30 @@ pub fn session_truncate(id: &str, target_ts: Option<u64>, target_text: Option<&s
         }
     }
 
-    if let Some(cutoff) = cutoff_idx {
+    if let Some(mut cutoff) = cutoff_idx {
+        // If we matched a user_msg_edit event, walk back to its parent user_msg so no orphaned turn remains
+        let is_edit_at_cutoff = serde_json::from_str::<serde_json::Value>(&lines[cutoff])
+            .ok()
+            .and_then(|r| r.get("data").and_then(|d| d.get("ev")).and_then(|v| v.as_str()).map(|s| s == "user_msg_edit"))
+            .unwrap_or(false);
+        if is_edit_at_cutoff {
+            let mut back = cutoff;
+            while back > min_allowed_idx {
+                back -= 1;
+                if let Ok(rec) = serde_json::from_str::<serde_json::Value>(&lines[back]) {
+                    let ev_s = rec.get("data").and_then(|d| d.get("ev")).and_then(|v| v.as_str());
+                    let has_reply = ev_s.is_none() && rec.get("data").and_then(|d| d.get("reply")).is_some();
+                    if has_reply {
+                        break;
+                    }
+                    if ev_s == Some("user_msg") {
+                        cutoff = back;
+                        break;
+                    }
+                }
+            }
+        }
+        bump_session_truncate_gen(id);
         let kept: Vec<String> = lines[..cutoff].to_vec();
         crate::db::replace_session_lines(id, &kept);
 
@@ -1587,14 +1665,15 @@ pub async fn compact_session(id: &str, user_notes: Option<&str>) -> Result<Strin
         return Err("Cannot compact an archived session".to_string());
     }
 
-    let raw_lines = crate::db::read_session_lines(id);
-    if raw_lines.is_empty() {
+    let all_raw_lines = crate::db::read_session_lines(id);
+    if all_raw_lines.is_empty() {
         return Err("Session not found".to_string());
     }
+    let raw_lines = slice_after_last_compact(&all_raw_lines);
     let mut dialog_text = String::new();
     let mut event_count = 0;
 
-    for line in &raw_lines {
+    for line in raw_lines {
         if let Ok(rec) = serde_json::from_str::<serde_json::Value>(line) {
             event_count += 1;
             if let Some(data) = rec.get("data") {
@@ -1723,27 +1802,21 @@ pub async fn compact_session(id: &str, user_notes: Option<&str>) -> Result<Strin
     };
 
     let now = now_ms();
-    let divider_event = serde_json::json!({
-        "ts": now,
-        "data": {
-            "type": "compact_divider",
-            "notes": user_notes.unwrap_or_default(),
-            "text": "Prior conversation history compacted"
-        }
+    let divider_data = serde_json::json!({
+        "type": "compact_divider",
+        "notes": user_notes.unwrap_or_default(),
+        "text": "Prior conversation history compacted"
     });
 
-    let summary_event = serde_json::json!({
-        "ts": now + 1,
-        "data": {
-            "role": "assistant",
-            "reply": summary,
-            "is_compact_summary": true,
-            "notes": user_notes.unwrap_or_default()
-        }
+    let summary_data = serde_json::json!({
+        "role": "assistant",
+        "reply": summary,
+        "is_compact_summary": true,
+        "notes": user_notes.unwrap_or_default()
     });
 
-    let new_lines = vec![divider_event.to_string(), summary_event.to_string()];
-    crate::db::replace_session_lines(id, &new_lines);
+    crate::db::append_session_event(id, now, &divider_data);
+    crate::db::append_session_event(id, now + 1, &summary_data);
     crate::decision::clear_session_usage(id);
 
     let mut list = sessions_read_index();
@@ -1867,34 +1940,50 @@ pub fn session_context(session_id: &str, current: &str) -> Vec<String> {
     if session_id.is_empty() {
         return lines;
     }
-    let raw_lines = crate::db::read_session_lines(session_id);
-    if !raw_lines.is_empty() {
+    let all_rows = crate::db::read_session_lines_with_abstract(session_id);
+    let compact_start = all_rows
+        .iter()
+        .rposition(|(ln, _)| is_compact_divider_line(ln))
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let raw_rows = &all_rows[compact_start..];
+    if !raw_rows.is_empty() {
         let mut raw: Vec<String> = Vec::new();
         let mut turn_cmds: Vec<TurnCommandMeta> = Vec::new();
+        let mut last_raw_user_text: Option<String> = None;
 
-        for ln in &raw_lines {
+        for (ln, abs_opt) in raw_rows {
             if let Ok(rec) = serde_json::from_str::<serde_json::Value>(ln) {
                 if let Some(data) = rec.get("data") {
                     let ev_opt = data.get("ev").and_then(serde_json::Value::as_str);
 
                     if ev_opt == Some("user_msg") {
                         turn_cmds.clear();
-                        let text = data
+                        let raw_text = data
                             .get("text")
                             .and_then(serde_json::Value::as_str)
                             .unwrap_or("");
-                        if raw.last() != Some(&format!("USER|{}", truncated(text, 300))) {
-                            raw.push(format!("USER|{}", truncated(text, 300)));
+                        last_raw_user_text = Some(raw_text.trim().to_string());
+                        let chosen = abs_opt
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(raw_text);
+                        let entry = format!("USER|{}", truncated(chosen, 300));
+                        if raw.last() != Some(&entry) {
+                            raw.push(entry);
                         }
                     } else if ev_opt == Some("user_msg_edit") {
-                        let text = data
+                        let raw_text = data
                             .get("text")
                             .and_then(serde_json::Value::as_str)
                             .unwrap_or("");
+                        last_raw_user_text = Some(raw_text.trim().to_string());
+                        let entry = format!("USER|{}", truncated(raw_text, 300));
                         if let Some(pos) = raw.iter().rposition(|l| l.starts_with("USER|")) {
-                            raw[pos] = format!("USER|{}", truncated(text, 300));
+                            raw[pos] = entry;
                         } else {
-                            raw.push(format!("USER|{}", truncated(text, 300)));
+                            raw.push(entry);
                         }
                     } else if ev_opt == Some("cmd_start") {
                         let cmd = data.get("command").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
@@ -2024,9 +2113,16 @@ pub fn session_context(session_id: &str, current: &str) -> Vec<String> {
             }
         }
         // the current message ALWAYS sits at the tail — drop it
-        let cur_key = format!("USER|{}", truncated(current, 110));
-        if raw.last() == Some(&cur_key) {
+        let cur_trim = current.trim();
+        let tail_is_current_user = raw.last().map_or(false, |l| l.starts_with("USER|"))
+            && last_raw_user_text.as_deref() == Some(cur_trim);
+        if tail_is_current_user {
             raw.pop();
+        } else {
+            let cur_key = format!("USER|{}", truncated(current, 110));
+            if raw.last() == Some(&cur_key) {
+                raw.pop();
+            }
         }
 
         let total = raw.len();
@@ -2087,7 +2183,8 @@ pub fn ctx_listing_items(session_id: &str) -> Vec<String> {
     if session_id.is_empty() {
         return out;
     }
-    let raw_lines = crate::db::read_session_lines(session_id);
+    let all_raw_lines = crate::db::read_session_lines(session_id);
+    let raw_lines = slice_after_last_compact(&all_raw_lines);
     if raw_lines.is_empty() {
         return out;
     }
@@ -2143,7 +2240,8 @@ pub fn ctx_listing_dir(session_id: &str) -> Option<String> {
     if session_id.is_empty() {
         return None;
     }
-    let raw_lines = crate::db::read_session_lines(session_id);
+    let all_raw_lines = crate::db::read_session_lines(session_id);
+    let raw_lines = slice_after_last_compact(&all_raw_lines);
     if raw_lines.is_empty() {
         return None;
     }

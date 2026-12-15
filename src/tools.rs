@@ -572,7 +572,7 @@ pub fn stage1_criteria() -> serde_json::Map<String, serde_json::Value> {
     }
     for (srv, tool) in crate::mcp::get_cached_tools_sync() {
         m.insert(
-            format!("mcp:{}", tool.name),
+            crate::mcp::qualified_mcp_name(&srv, &tool.name),
             serde_json::json!(format!("[MCP: {}] {}", srv.name, tool.description)),
         );
     }
@@ -2300,16 +2300,17 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
         }
         "list_files" => {
             let path = args.first().cloned().unwrap_or_else(|| ".".to_string());
-            let entries = fs::read_dir(&path).map_err(|e| format!("cannot list '{}': {}", path, e))?;
+            let resolved = resolve_target_path(&path);
+            let entries = fs::read_dir(&resolved).map_err(|e| format!("cannot list '{}': {}", resolved.display(), e))?;
             let mut lines = Vec::new();
             for e in entries.flatten().take(200) {
                 let kind = if e.path().is_dir() { "dir " } else { "file" };
                 lines.push(format!("{} {}", kind, e.file_name().to_string_lossy()));
             }
             if lines.is_empty() {
-                Ok(format!("0 items in '{}' (این پوشه در حال حاضر خالی است)", path))
+                Ok(format!("0 items in '{}' (این پوشه در حال حاضر خالی است)", resolved.display()))
             } else {
-                Ok(format!("{} items in '{}'\n{}", lines.len(), path, lines.join("\n")))
+                Ok(format!("{} items in '{}'\n{}", lines.len(), resolved.display(), lines.join("\n")))
             }
         }
         "create_file" => {
@@ -2448,6 +2449,19 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                 }
             }
             let resolved = resolve_target_path(path_str);
+            if resolved.is_dir() {
+                let entries = fs::read_dir(&resolved).map_err(|e| format!("cannot list '{}': {}", resolved.display(), e))?;
+                let mut lines = Vec::new();
+                for e in entries.flatten().take(200) {
+                    let kind = if e.path().is_dir() { "dir " } else { "file" };
+                    lines.push(format!("{} {}", kind, e.file_name().to_string_lossy()));
+                }
+                if lines.is_empty() {
+                    return Ok(format!("0 items in '{}' (empty directory)", resolved.display()));
+                } else {
+                    return Ok(format!("{} items in '{}'\n{}", lines.len(), resolved.display(), lines.join("\n")));
+                }
+            }
             let ext = resolved.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
             let mime_opt = match ext.as_str() {
                 "png" => Some("image/png"),
@@ -2493,15 +2507,24 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                 }
                 Ok(out)
             } else {
-                let mut out = format!("content of '{}' ({} lines):\n", resolved.display(), total_lines);
+                let mut body = String::new();
+                let mut last_line = 0usize;
+                let mut truncated = false;
                 for (idx, ln) in lines.iter().enumerate() {
-                    out.push_str(&format!("{}: {}\n", idx + 1, ln));
-                    if out.chars().count() > 5500 {
-                        out.push_str(&format!("…(truncated at 5500 chars; {} total lines — use start_line/end_line to read specific sections)", total_lines));
+                    body.push_str(&format!("{}: {}\n", idx + 1, ln));
+                    last_line = idx + 1;
+                    if body.chars().count() > 5400 {
+                        truncated = true;
+                        body.push_str(&format!("…(truncated at 5500 chars; {} total lines — use start_line/end_line to read specific sections)", total_lines));
                         break;
                     }
                 }
-                Ok(out)
+                let header = if truncated {
+                    format!("content of '{}' (lines 1-{} of {} shown):\n", resolved.display(), last_line, total_lines)
+                } else {
+                    format!("content of '{}' ({} lines):\n", resolved.display(), total_lines)
+                };
+                Ok(format!("{}{}", header, body))
             }
         }
         "write_file" => {
@@ -2574,15 +2597,43 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
         }
         "find_files" => {
             let path = args.first().cloned().unwrap_or_else(|| ".".to_string());
+            let resolved = resolve_target_path(&path);
             let pattern = args.get(1).cloned().unwrap_or_default().to_lowercase();
             if pattern.is_empty() {
                 return Err("missing filename pattern".to_string());
             }
-            if !fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false) {
-                return Err(format!("search root '{}' is not an existing directory", path));
+            if !fs::metadata(&resolved).map(|m| m.is_dir()).unwrap_or(false) {
+                return Err(format!("search root '{}' is not an existing directory", resolved.display()));
             }
+            fn glob_match(pat: &str, text: &str) -> bool {
+                let p: Vec<char> = pat.chars().collect();
+                let t: Vec<char> = text.chars().collect();
+                let (mut pi, mut ti) = (0usize, 0usize);
+                let (mut star_pi, mut star_ti) = (None, 0usize);
+                while ti < t.len() {
+                    if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+                        pi += 1;
+                        ti += 1;
+                    } else if pi < p.len() && p[pi] == '*' {
+                        star_pi = Some(pi);
+                        star_ti = ti;
+                        pi += 1;
+                    } else if let Some(sp) = star_pi {
+                        pi = sp + 1;
+                        star_ti += 1;
+                        ti = star_ti;
+                    } else {
+                        return false;
+                    }
+                }
+                while pi < p.len() && p[pi] == '*' {
+                    pi += 1;
+                }
+                pi == p.len()
+            }
+            let has_wild = pattern.contains('*') || pattern.contains('?');
             let mut hits: Vec<String> = Vec::new();
-            let mut stack: Vec<(std::path::PathBuf, u32)> = vec![(std::path::PathBuf::from(&path), 0)];
+            let mut stack: Vec<(std::path::PathBuf, u32)> = vec![(resolved, 0)];
             while let Some((dir, depth)) = stack.pop() {
                 if hits.len() >= 60 || depth > 6 { continue; }
                 let entries = match fs::read_dir(&dir) { Ok(e) => e, Err(_) => continue };
@@ -2592,9 +2643,18 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                     if name.starts_with('.') || name == "target" || name == "node_modules" { continue; }
                     if p.is_dir() {
                         stack.push((p, depth + 1));
-                    } else if p.to_string_lossy().to_lowercase().contains(&pattern) {
-                        hits.push(p.to_string_lossy().replace('\\', "/"));
-                        if hits.len() >= 60 { break; }
+                    } else {
+                        let name_lc = name.to_lowercase();
+                        let full_lc = p.to_string_lossy().to_lowercase();
+                        let matched = if has_wild {
+                            glob_match(&pattern, &name_lc) || glob_match(&pattern, &full_lc)
+                        } else {
+                            full_lc.contains(&pattern)
+                        };
+                        if matched {
+                            hits.push(p.to_string_lossy().replace('\\', "/"));
+                            if hits.len() >= 60 { break; }
+                        }
                     }
                 }
             }

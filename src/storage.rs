@@ -52,6 +52,8 @@ pub struct Settings {
     pub accent: Option<String>,
     pub theme: Option<String>,
     #[serde(default)]
+    pub ui_template: Option<String>,
+    #[serde(default)]
     pub font_size: Option<String>,
     #[serde(default)]
     pub reduced_motion: Option<bool>,
@@ -276,6 +278,8 @@ pub struct ProviderCfg {
     pub decision_model: Option<String>,
     #[serde(default)]
     pub llm_model: Option<String>,
+    #[serde(default)]
+    pub backup_llm_models: Vec<String>,
     #[serde(default)]
     pub advisor_model: Option<String>,
     #[serde(default)]

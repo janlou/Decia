@@ -300,7 +300,7 @@ pub async fn maybe_auto_name_session(
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": user_snippet}
         ],
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "temperature": 0.3,
         "stream": false,
     });
@@ -321,7 +321,7 @@ pub async fn maybe_auto_name_session(
         .post(&url)
         .header("Authorization", &auth)
         .header("Content-Type", "application/json")
-        .header("HTTP-Referer", "https://decia-agent.app")
+        .header("HTTP-Referer", "https://github.com/janlou/Decia")
         .header("X-OpenRouter-Title", "Decia")
         .header("X-Title", "Decia")
         .json(&payload);
@@ -361,7 +361,7 @@ pub async fn maybe_auto_name_session(
                     .post(&url)
                     .header("Authorization", &auth)
                     .header("Content-Type", "application/json")
-                    .header("HTTP-Referer", "https://decia-agent.app")
+                    .header("HTTP-Referer", "https://github.com/janlou/Decia")
                     .header("X-OpenRouter-Title", "Decia")
                     .header("X-Title", "Decia")
                     .json(&payload);

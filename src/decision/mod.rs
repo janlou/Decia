@@ -272,13 +272,13 @@ async fn match_tools_from_engines_with_error(
                     {"role": "user", "content": &task_prompt}
                 ],
                 "temperature": 0.0,
-                "max_tokens": 1024
+                "max_tokens": 8192
             })
         } else {
             serde_json::json!({
                 "model": eng.model,
                 "prompt": format!("{}\n\n{}", sys_prompt, task_prompt),
-                "max_tokens": 1024
+                "max_tokens": 8192
             })
         };
 
@@ -1150,7 +1150,7 @@ pub async fn ask_llm_recovery(
             {"role":"system","content": base_sys},
             {"role":"user","content": recovery_prompt}
         ],
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "temperature": 0.15,
     });
     crate::model_caps::sanitize_payload_for_model(&_id, &model, &mut body);

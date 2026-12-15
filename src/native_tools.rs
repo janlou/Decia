@@ -26,8 +26,8 @@ fn fn_schema(name: &str, description: &str, properties: serde_json::Value, requi
 pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serde_json::Value> {
     let mut tools = vec![
         fn_schema(
-            "read_file",
-            "Read file with line numbers.",
+            "read",
+            "Read file lines or list dir.",
             serde_json::json!({
                 "path": { "type": "string" },
                 "start_line": { "type": "integer" },
@@ -36,79 +36,38 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
             &["path"],
         ),
         fn_schema(
-            "edit_file",
-            "Replace target text in an existing file (empty target rewrites file).",
+            "edit",
+            "Create, overwrite, or replace text in file (omit target to write full file).",
             serde_json::json!({
                 "path": { "type": "string" },
-                "target": { "type": "string" },
-                "replacement": { "type": "string" }
-            }),
-            &["path", "replacement"],
-        ),
-        fn_schema(
-            "write_file",
-            "Create or overwrite a file with full content.",
-            serde_json::json!({
-                "path": { "type": "string" },
-                "content": { "type": "string" }
+                "content": { "type": "string" },
+                "target": { "type": "string" }
             }),
             &["path", "content"],
         ),
         fn_schema(
-            "grep_search",
-            "Case-insensitive text search across files.",
+            "file",
+            "Delete, move, or copy file/dir.",
+            serde_json::json!({
+                "action": { "type": "string", "enum": ["delete", "move", "copy"] },
+                "path": { "type": "string" },
+                "destination": { "type": "string" }
+            }),
+            &["action", "path"],
+        ),
+        fn_schema(
+            "find",
+            "Grep text ('text') or match filenames ('files').",
             serde_json::json!({
                 "pattern": { "type": "string" },
-                "path": { "type": "string" }
+                "path": { "type": "string" },
+                "mode": { "type": "string", "enum": ["text", "files"] }
             }),
             &["pattern"],
         ),
         fn_schema(
-            "find_files",
-            "Find files by name/substring recursively.",
-            serde_json::json!({
-                "pattern": { "type": "string" },
-                "path": { "type": "string" }
-            }),
-            &["pattern"],
-        ),
-        fn_schema(
-            "list_dir",
-            "List directory entries.",
-            serde_json::json!({
-                "path": { "type": "string" }
-            }),
-            &[],
-        ),
-        fn_schema(
-            "delete_file",
-            "Delete a file or non-protected directory.",
-            serde_json::json!({
-                "path": { "type": "string" }
-            }),
-            &["path"],
-        ),
-        fn_schema(
-            "rename_file",
-            "Rename or move a file/directory.",
-            serde_json::json!({
-                "source": { "type": "string" },
-                "destination": { "type": "string" }
-            }),
-            &["source", "destination"],
-        ),
-        fn_schema(
-            "copy_file",
-            "Copy a file to a new path.",
-            serde_json::json!({
-                "source": { "type": "string" },
-                "destination": { "type": "string" }
-            }),
-            &["source", "destination"],
-        ),
-        fn_schema(
-            "run_command",
-            "Run a shell command in the workspace.",
+            "shell",
+            "Run shell command.",
             serde_json::json!({
                 "command": { "type": "string" },
                 "cwd": { "type": "string" }
@@ -116,28 +75,30 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
             &["command"],
         ),
         fn_schema(
-            "code_search",
-            "Semantic & symbol search across project code.",
-            serde_json::json!({
-                "query": { "type": "string" }
-            }),
-            &["query"],
-        ),
-        fn_schema(
             "git",
-            "Run git operation.",
+            "Run git op.",
             serde_json::json!({
                 "action": { "type": "string", "enum": ["status", "diff", "log", "branch", "checkout", "commit"] },
-                "arg": { "type": "string", "description": "Optional path, count, branch, or commit message" }
+                "arg": { "type": "string" }
             }),
             &["action"],
         ),
     ];
 
+    if settings.is_semantic_indexing_enabled() || settings.is_structural_symbol_search_enabled() {
+        tools.push(fn_schema(
+            "code_search",
+            "Symbol & code search.",
+            serde_json::json!({
+                "query": { "type": "string" }
+            }),
+            &["query"],
+        ));
+    }
     if settings.is_web_search_enabled() {
         tools.push(fn_schema(
             "web_search",
-            "Search the web.",
+            "Search web.",
             serde_json::json!({
                 "query": { "type": "string" }
             }),
@@ -147,7 +108,7 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if settings.is_web_fetch_enabled() {
         tools.push(fn_schema(
             "web_fetch",
-            "Fetch readable text from a URL.",
+            "Fetch URL text.",
             serde_json::json!({
                 "url": { "type": "string" }
             }),
@@ -157,11 +118,11 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if settings.is_browser_automation_enabled() {
         tools.push(fn_schema(
             "browser",
-            "Control the interactive in-app browser.",
+            "Control in-app browser.",
             serde_json::json!({
                 "action": { "type": "string", "enum": ["navigate", "click", "type", "scroll", "logs", "vision"] },
                 "url": { "type": "string" },
-                "index": { "type": "string", "description": "Element [N]" },
+                "index": { "type": "string" },
                 "text": { "type": "string" },
                 "direction": { "type": "string", "enum": ["down", "up"] },
                 "press_enter": { "type": "string" },
@@ -173,7 +134,7 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if include_advisor {
         tools.push(fn_schema(
             "advisor",
-            "Consult the Advisor model for hard architectural/debugging decisions.",
+            "Consult Advisor model.",
             serde_json::json!({
                 "question": { "type": "string" }
             }),
@@ -183,7 +144,7 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     if settings.is_subagents_enabled() {
         tools.push(fn_schema(
             "subagent",
-            "Launch an isolated Sub-Agent (mode='read' or 'write') for parallel research or implementation.",
+            "Launch Sub-Agent (read/write).",
             serde_json::json!({
                 "role": { "type": "string" },
                 "task": { "type": "string" },
@@ -192,6 +153,26 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
             &["role", "task"],
         ));
     }
+    tools.push(fn_schema(
+        "set_plans",
+        "Optional. Set 2-5 concise plan steps once per turn (omit for 1-step tasks).",
+        serde_json::json!({
+            "plans": {
+                "type": "array",
+                "items": { "type": "string" }
+            }
+        }),
+        &["plans"],
+    ));
+    tools.push(fn_schema(
+        "finish",
+        "Done working; send final answer.",
+        serde_json::json!({
+            "message": { "type": "string", "description": "Reply in user's language." },
+            "abstract": { "type": "string", "description": "Shortest summary of user's request in user's language, keeping key details." }
+        }),
+        &["message", "abstract"],
+    ));
     tools
 }
 
@@ -199,62 +180,41 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
 pub fn read_only_tool_schemas() -> Vec<serde_json::Value> {
     vec![
         fn_schema(
-            "read_file",
-            "Read file contents with optional line range (start_line, end_line).",
+            "read",
+            "Read file lines or list dir.",
             serde_json::json!({
-                "path": { "type": "string", "description": "File path" },
-                "start_line": { "type": "integer", "description": "Optional 1-based start line" },
-                "end_line": { "type": "integer", "description": "Optional 1-based end line" }
+                "path": { "type": "string" },
+                "start_line": { "type": "integer" },
+                "end_line": { "type": "integer" }
             }),
             &["path"],
         ),
         fn_schema(
-            "grep_search",
-            "Search for a text or regex pattern across files in a directory.",
+            "find",
+            "Grep text ('text') or match filenames ('files').",
             serde_json::json!({
-                "pattern": { "type": "string", "description": "Search pattern" },
-                "path": { "type": "string", "description": "Directory or file path to search (default '.')" }
+                "pattern": { "type": "string" },
+                "path": { "type": "string" },
+                "mode": { "type": "string", "enum": ["text", "files"] }
             }),
             &["pattern"],
-        ),
-        fn_schema(
-            "find_files",
-            "Find files matching a glob or filename pattern in a directory.",
-            serde_json::json!({
-                "pattern": { "type": "string", "description": "Filename/glob pattern" },
-                "path": { "type": "string", "description": "Root directory (default '.')" }
-            }),
-            &["pattern"],
-        ),
-        fn_schema(
-            "list_dir",
-            "List files and subdirectories in a folder.",
-            serde_json::json!({
-                "path": { "type": "string", "description": "Directory path (default '.')" }
-            }),
-            &[],
         ),
         fn_schema(
             "code_search",
-            "Smart complexity-aware symbol & BM25/FTS5 code search across the codebase.",
+            "Symbol & code search.",
             serde_json::json!({
-                "query": { "type": "string", "description": "Function, struct, symbol, or concept" }
+                "query": { "type": "string" }
             }),
             &["query"],
         ),
         fn_schema(
-            "git_status",
-            "Show git working tree status for the project.",
-            serde_json::json!({}),
-            &[],
-        ),
-        fn_schema(
-            "git_diff",
-            "Show git diff for the project or a specific file.",
+            "git",
+            "Show git status, diff, or log.",
             serde_json::json!({
-                "target": { "type": "string", "description": "Optional file path or git ref" }
+                "action": { "type": "string", "enum": ["status", "diff", "log"] },
+                "arg": { "type": "string" }
             }),
-            &[],
+            &["action"],
         ),
     ]
 }
@@ -263,38 +223,31 @@ pub fn read_only_tool_schemas() -> Vec<serde_json::Value> {
 pub fn worker_tool_schemas() -> Vec<serde_json::Value> {
     let mut tools = read_only_tool_schemas();
     tools.push(fn_schema(
-        "edit_file",
-        "Edit an existing file by replacing target text with replacement text.",
+        "edit",
+        "Edit or overwrite file (omit target to write full file).",
         serde_json::json!({
-            "path": { "type": "string", "description": "Target file path" },
-            "target": { "type": "string", "description": "Exact existing text to replace" },
-            "replacement": { "type": "string", "description": "New text to insert in place of target" }
-        }),
-        &["path", "replacement"],
-    ));
-    tools.push(fn_schema(
-        "write_file",
-        "Create a new file or overwrite an existing file with full content.",
-        serde_json::json!({
-            "path": { "type": "string", "description": "File path to write" },
-            "content": { "type": "string", "description": "Full text content to write" }
+            "path": { "type": "string" },
+            "content": { "type": "string" },
+            "target": { "type": "string" }
         }),
         &["path", "content"],
     ));
     tools.push(fn_schema(
-        "delete_file",
-        "Delete a file inside the isolated workspace.",
+        "file",
+        "Delete, move, or copy file.",
         serde_json::json!({
-            "path": { "type": "string", "description": "Path to delete" }
+            "action": { "type": "string", "enum": ["delete", "move", "copy"] },
+            "path": { "type": "string" },
+            "destination": { "type": "string" }
         }),
-        &["path"],
+        &["action", "path"],
     ));
     tools.push(fn_schema(
-        "run_command",
-        "Execute a sandboxed shell/terminal command in the workspace.",
+        "shell",
+        "Run shell command.",
         serde_json::json!({
-            "command": { "type": "string", "description": "Shell command to execute" },
-            "cwd": { "type": "string", "description": "Optional working directory" }
+            "command": { "type": "string" },
+            "cwd": { "type": "string" }
         }),
         &["command"],
     ));
@@ -309,7 +262,10 @@ pub fn mcp_tool_schemas(session_mcp_tools: &[String]) -> Vec<serde_json::Value> 
             continue;
         }
         if let Some(info) = crate::mcp::find_tool_info(t) {
-            let safe_name = t.replace(':', "__");
+            let mut safe_name = t.replace(':', "__");
+            if safe_name.len() > 64 {
+                safe_name.truncate(64);
+            }
             let params = if info.input_schema.is_object() {
                 info.input_schema.clone()
             } else {
@@ -354,7 +310,9 @@ pub fn estimate_tool_schemas_tokens(tools: &[serde_json::Value]) -> usize {
 pub fn is_read_only_tool(name: &str) -> bool {
     matches!(
         name,
-        "read_file"
+        "read"
+            | "find"
+            | "read_file"
             | "grep_search"
             | "find_files"
             | "list_dir"
@@ -390,21 +348,44 @@ pub fn tool_call_to_exec_args(
     session_proj: &str,
 ) -> (String, Vec<String>) {
     if let Some(mcp_rest) = name.strip_prefix("mcp__") {
-        let mcp_name = format!("mcp:{}", mcp_rest);
+        let mcp_name = if let Some((srv, tool)) = mcp_rest.split_once("__") {
+            format!("mcp:{}:{}", srv, tool)
+        } else {
+            format!("mcp:{}", mcp_rest)
+        };
         return (mcp_name, vec![args.to_string()]);
     }
     let get_str = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     match name {
-        "read_file" => {
+        "read" | "read_file" => {
             let p = resolve_proj_path(&get_str("path"), session_proj);
-            let mut out = vec![p];
-            if let Some(sl) = args.get("start_line").and_then(|v| v.as_i64()) {
-                out.push(sl.to_string());
-                if let Some(el) = args.get("end_line").and_then(|v| v.as_i64()) {
-                    out.push(el.to_string());
+            let resolved = crate::tools::resolve_target_path(&p);
+            if resolved.is_dir() {
+                ("list_files".to_string(), vec![p])
+            } else {
+                let mut out = vec![p];
+                if let Some(sl) = args.get("start_line").and_then(|v| v.as_i64()) {
+                    out.push(sl.to_string());
+                    if let Some(el) = args.get("end_line").and_then(|v| v.as_i64()) {
+                        out.push(el.to_string());
+                    }
                 }
+                ("read_file".to_string(), out)
             }
-            ("read_file".to_string(), out)
+        }
+        "edit" => {
+            let p = resolve_proj_path(&get_str("path"), session_proj);
+            let target = get_str("target");
+            let content = if args.get("content").and_then(|v| v.as_str()).is_some() {
+                get_str("content")
+            } else {
+                get_str("replacement")
+            };
+            if target.is_empty() {
+                ("write_file".to_string(), vec![p, content])
+            } else {
+                ("edit_file".to_string(), vec![p, target, content])
+            }
         }
         "edit_file" => {
             let p = resolve_proj_path(&get_str("path"), session_proj);
@@ -416,6 +397,30 @@ pub fn tool_call_to_exec_args(
             let p = resolve_proj_path(&get_str("path"), session_proj);
             let content = get_str("content");
             ("write_file".to_string(), vec![p, content])
+        }
+        "file" => {
+            let act = get_str("action");
+            let src_raw = if args.get("path").and_then(|v| v.as_str()).is_some() {
+                get_str("path")
+            } else {
+                get_str("source")
+            };
+            let s = resolve_proj_path(&src_raw, session_proj);
+            match act.as_str() {
+                "move" | "rename" => ("rename_file".to_string(), vec![s, get_str("destination")]),
+                "copy" => ("copy_file".to_string(), vec![s, resolve_proj_path(&get_str("destination"), session_proj)]),
+                _ => ("delete_file".to_string(), vec![s]),
+            }
+        }
+        "find" => {
+            let pat = get_str("pattern");
+            let p = resolve_proj_path(&get_str("path"), session_proj);
+            let mode = get_str("mode");
+            if mode == "files" {
+                ("find_files".to_string(), vec![p, pat])
+            } else {
+                ("search_files".to_string(), vec![p, pat])
+            }
         }
         "grep_search" => {
             let pat = get_str("pattern");
@@ -445,7 +450,7 @@ pub fn tool_call_to_exec_args(
             let d = resolve_proj_path(&get_str("destination"), session_proj);
             ("copy_file".to_string(), vec![s, d])
         }
-        "run_command" | "run_terminal_command" => {
+        "shell" | "run_command" | "run_terminal_command" => {
             let cmd = get_str("command");
             let cwd = get_str("cwd");
             let mut v = vec![cmd];

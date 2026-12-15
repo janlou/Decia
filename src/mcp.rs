@@ -89,17 +89,91 @@ pub fn get_cached_tools_sync() -> Vec<(McpServerConfig, McpToolInfo)> {
     out
 }
 
-pub fn find_tool_info(action_name: &str) -> Option<McpToolInfo> {
-    let tool_name = action_name.strip_prefix("mcp:").unwrap_or(action_name);
+pub fn server_slug(srv: &McpServerConfig) -> String {
+    let raw = if !srv.id.trim().is_empty() {
+        srv.id.trim()
+    } else {
+        srv.name.trim()
+    };
+    let mut slug = String::with_capacity(raw.len());
+    let mut prev_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = slug.trim_matches('-');
+    let out = if trimmed.is_empty() { "srv" } else { trimmed };
+    out.chars().take(20).collect()
+}
+
+pub fn qualified_mcp_name(srv: &McpServerConfig, tool_name: &str) -> String {
+    format!("mcp:{}:{}", server_slug(srv), tool_name)
+}
+
+fn server_matches_part(srv: &McpServerConfig, srv_part: &str) -> bool {
+    server_slug(srv).eq_ignore_ascii_case(srv_part)
+        || srv.id.eq_ignore_ascii_case(srv_part)
+        || srv.name.eq_ignore_ascii_case(srv_part)
+}
+
+fn parse_mcp_target(action_name: &str) -> (Option<&str>, &str) {
+    let rest = action_name
+        .strip_prefix("mcp:")
+        .or_else(|| action_name.strip_prefix("mcp__"))
+        .unwrap_or(action_name);
+    if let Some((srv, tool)) = rest.split_once(':') {
+        (Some(srv), tool)
+    } else if let Some((srv, tool)) = rest.split_once("__") {
+        (Some(srv), tool)
+    } else {
+        (None, rest)
+    }
+}
+
+pub fn find_tool_with_server(action_name: &str) -> Option<(McpServerConfig, McpToolInfo)> {
+    let (srv_part_opt, tool_part) = parse_mcp_target(action_name);
+    let settings = crate::storage::read_settings();
+    let servers = settings.mcp_servers.unwrap_or_default();
     let lock = TOOLS_CACHE.lock().unwrap();
-    if let Some(ref map) = *lock {
-        for (_, tools) in map.values() {
-            if let Some(found) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_name)) {
-                return Some(found.clone());
+    let map = lock.as_ref()?;
+
+    if let Some(srv_part) = srv_part_opt {
+        for srv in servers.iter().filter(|s| s.enabled == Some(true) && server_matches_part(s, srv_part)) {
+            if let Some((_, tools)) = map.get(&srv.id) {
+                if let Some(found) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_part)) {
+                    return Some((srv.clone(), found.clone()));
+                }
+                if let Some(found) = tools.iter().find(|t| {
+                    let q = qualified_mcp_name(srv, &t.name).replace(':', "__");
+                    q.len() >= 64 && q.starts_with(&action_name.replace(':', "__"))
+                }) {
+                    return Some((srv.clone(), found.clone()));
+                }
+            }
+        }
+    }
+
+    let raw_tool = action_name
+        .strip_prefix("mcp:")
+        .or_else(|| action_name.strip_prefix("mcp__"))
+        .unwrap_or(action_name);
+    for srv in servers.iter().filter(|s| s.enabled == Some(true)) {
+        if let Some((_, tools)) = map.get(&srv.id) {
+            if let Some(found) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(raw_tool) || t.name.eq_ignore_ascii_case(tool_part)) {
+                return Some((srv.clone(), found.clone()));
             }
         }
     }
     None
+}
+
+pub fn find_tool_info(action_name: &str) -> Option<McpToolInfo> {
+    find_tool_with_server(action_name).map(|(_, t)| t)
 }
 
 pub fn mcp_context_summary() -> String {
@@ -124,10 +198,11 @@ pub fn mcp_context_summary() -> String {
                 out.push_str("    * No tools discovered\n");
             } else {
                 for t in tools {
+                    let qname = qualified_mcp_name(&srv, &t.name);
                     if t.description.is_empty() {
-                        out.push_str(&format!("    * mcp:{} (tool)\n", t.name));
+                        out.push_str(&format!("    * {} (tool)\n", qname));
                     } else {
-                        out.push_str(&format!("    * mcp:{} - {}\n", t.name, t.description));
+                        out.push_str(&format!("    * {} - {}\n", qname, t.description));
                     }
                 }
             }
@@ -456,15 +531,37 @@ async fn fetch_sse_tools(cfg: &McpServerConfig) -> Result<Vec<McpToolInfo>, Stri
 
 /// Execute a specific MCP tool on the appropriate enabled MCP server
 pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
-    let tool_name = full_name.strip_prefix("mcp:").unwrap_or(full_name);
+    let (srv_part_opt, tool_part) = parse_mcp_target(full_name);
     let settings = crate::storage::read_settings();
     let servers = settings.mcp_servers.unwrap_or_default();
     let enabled_servers: Vec<_> = servers.into_iter().filter(|s| s.enabled == Some(true)).collect();
-    
+
+    if let Some(srv_part) = srv_part_opt {
+        for srv in enabled_servers.iter().filter(|s| server_matches_part(s, srv_part)) {
+            if let Ok(tools) = fetch_server_tools(srv).await {
+                if let Some(matched_tool) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_part)) {
+                    let res = call_mcp_tool(srv, &matched_tool.name, args, session_id).await;
+                    if let Ok(ref out) = res {
+                        crate::exported_files::record_mcp_export_candidates(session_id, srv, &matched_tool.name, args, out);
+                    }
+                    return res;
+                }
+            }
+        }
+    }
+
+    let tool_name = full_name
+        .strip_prefix("mcp:")
+        .or_else(|| full_name.strip_prefix("mcp__"))
+        .unwrap_or(full_name);
     for srv in &enabled_servers {
         if let Ok(tools) = fetch_server_tools(srv).await {
-            if let Some(matched_tool) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_name)) {
-                return call_mcp_tool(srv, &matched_tool.name, args, session_id).await;
+            if let Some(matched_tool) = tools.iter().find(|t| t.name.eq_ignore_ascii_case(tool_name) || t.name.eq_ignore_ascii_case(tool_part)) {
+                let res = call_mcp_tool(srv, &matched_tool.name, args, session_id).await;
+                if let Ok(ref out) = res {
+                    crate::exported_files::record_mcp_export_candidates(session_id, srv, &matched_tool.name, args, out);
+                }
+                return res;
             }
         }
     }
@@ -477,10 +574,11 @@ pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value, se
                 }
                 let mut out = format!("Connected to MCP server '{}'. Available tools on this server:\n", srv.name);
                 for t in tools {
+                    let qname = qualified_mcp_name(srv, &t.name);
                     if t.description.is_empty() {
-                        out.push_str(&format!("• mcp:{}\n", t.name));
+                        out.push_str(&format!("• {}\n", qname));
                     } else {
-                        out.push_str(&format!("• mcp:{} - {}\n", t.name, t.description));
+                        out.push_str(&format!("• {} - {}\n", qname, t.description));
                     }
                 }
                 return Ok(out);
@@ -493,7 +591,7 @@ pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value, se
 
 /// Execute tool on a specific server config
 pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
-    let timeout = Duration::from_secs(15);
+    let timeout = Duration::from_secs(180);
     let t = cfg.transport.to_lowercase();
     let res = if t.contains("http") || t.contains("sse") {
         tokio::time::timeout(timeout, call_http_tool(cfg, tool_name, args, session_id)).await
@@ -503,7 +601,7 @@ pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_
 
     match res {
         Ok(res) => res,
-        Err(_) => Err("MCP tool execution timed out after 15 seconds".to_string()),
+        Err(_) => Err("MCP tool execution timed out after 180 seconds".to_string()),
     }
 }
 
@@ -849,7 +947,7 @@ For Windows applications, extract the program name (e.g. \"Firefox\", \"Chrome\"
                 {"role": "user", "content": user_prompt}
             ],
             "temperature": 0.0,
-            "max_tokens": 4096
+            "max_tokens": 8192
         });
 
         let mut req = client.post(url).json(&body);

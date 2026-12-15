@@ -643,7 +643,7 @@ where
     F: FnMut(&str),
 {
     let settings = crate::storage::read_settings();
-    let max_retries = settings.model_provider_retries();
+    let max_retries = settings.model_provider_retries().min(3);
     let delay_secs = settings.model_provider_delay_secs();
     let effort = settings.thinking_effort();
 
@@ -742,7 +742,7 @@ where
                 .header("X-OpenRouter-Categories", "personal-agent");
         }
 
-        match tokio::time::timeout(std::time::Duration::from_secs(180), req.json(&body).send()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(60), req.json(&body).send()).await {
             Ok(Ok(r)) if r.status().is_success() => {
                 let content_type = r.headers()
                     .get("content-type")
@@ -756,7 +756,7 @@ where
                 let mut sse_error: Option<String> = None;
 
                 if !use_stream || content_type.contains("application/json") {
-                    match tokio::time::timeout(std::time::Duration::from_secs(180), r.text()).await {
+                    match tokio::time::timeout(std::time::Duration::from_secs(90), r.text()).await {
                         Ok(Ok(txt)) => {
                             parse_json_body_into_native(&txt, &mut accumulated, &mut tc_map, &mut last_usage, &mut sse_error);
                         }
@@ -783,13 +783,13 @@ where
                     };
 
                     loop {
-                        if stream_start.elapsed().as_secs() > 360 {
-                            if accumulated.is_empty() && tc_map.is_empty() {
+                        if stream_start.elapsed().as_secs() > 240 {
+                            if !stream_done && (accumulated.is_empty() || !tc_map.is_empty()) {
                                 sse_error = Some("stream overall timeout".to_string());
                             }
                             break;
                         }
-                        match tokio::time::timeout(std::time::Duration::from_secs(180), stream.next()).await {
+                        match tokio::time::timeout(std::time::Duration::from_secs(60), stream.next()).await {
                             Ok(Some(Ok(chunk))) => {
                                 buffer.push_str(&String::from_utf8_lossy(&chunk));
                                 while let Some(idx) = buffer.find('\n') {
@@ -821,7 +821,7 @@ where
                             }
                             Ok(None) => break,
                             Err(_) => {
-                                if accumulated.is_empty() && tc_map.is_empty() {
+                                if !stream_done && (!tc_map.is_empty() || accumulated.is_empty()) {
                                     sse_error = Some("stream chunk timeout".to_string());
                                 }
                                 break;

@@ -81,8 +81,21 @@ fn open_and_init() -> Connection {
          CREATE TABLE IF NOT EXISTS project_settings (
              project_key TEXT PRIMARY KEY,
              force_semantic_search INTEGER NOT NULL DEFAULT 0
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS session_exported_files (
+             id TEXT PRIMARY KEY,
+             session_id TEXT NOT NULL,
+             ts INTEGER NOT NULL,
+             file_path TEXT NOT NULL,
+             file_name TEXT NOT NULL,
+             ext TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             mcp_id TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_session_exported_files_sid ON session_exported_files(session_id);",
     );
+    let _ = conn.execute("ALTER TABLE session_events ADD COLUMN abstract TEXT", []);
+    let _ = conn.execute("ALTER TABLE project_settings ADD COLUMN custom_path TEXT", []);
     migrate_legacy_json_if_needed(&conn);
     migrate_legacy_model_caps_if_needed(&conn);
     migrate_legacy_automations_if_needed(&conn);
@@ -297,8 +310,77 @@ pub fn read_session_lines(session_id: &str) -> Vec<String> {
     out
 }
 
+pub fn read_session_lines_with_abstract(session_id: &str) -> Vec<(String, Option<String>)> {
+    if session_id.trim().is_empty() {
+        return Vec::new();
+    }
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = match conn.prepare(
+        "SELECT ts, data, abstract FROM session_events WHERE session_id = ?1 ORDER BY seq ASC",
+    ) {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let rows = stmt.query_map(params![session_id], |r| {
+        let ts: i64 = r.get(0)?;
+        let data_str: String = r.get(1)?;
+        let abs: Option<String> = r.get(2)?;
+        Ok((ts as u64, data_str, abs))
+    });
+    let mut out = Vec::new();
+    if let Ok(iter) = rows {
+        for item in iter.flatten() {
+            let (ts, data_str, abs) = item;
+            out.push((format!("{{\"ts\":{},\"data\":{}}}", ts, data_str), abs));
+        }
+    }
+    out
+}
+
+pub fn update_latest_user_msg_abstract(session_id: &str, abstract_text: &str) {
+    if session_id.trim().is_empty() || abstract_text.trim().is_empty() {
+        return;
+    }
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut target_seq: Option<i64> = None;
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT seq, data FROM session_events WHERE session_id = ?1 ORDER BY seq DESC LIMIT 30",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![session_id], |r| {
+            let seq: i64 = r.get(0)?;
+            let data_str: String = r.get(1)?;
+            Ok((seq, data_str))
+        }) {
+            for row in rows.flatten() {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&row.1) {
+                    if v.get("ev").and_then(|e| e.as_str()) == Some("user_msg") {
+                        target_seq = Some(row.0);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(seq) = target_seq {
+        let _ = conn.execute(
+            "UPDATE session_events SET abstract = ?1 WHERE seq = ?2",
+            params![abstract_text, seq],
+        );
+    }
+}
+
 pub fn replace_session_lines(session_id: &str, lines: &[String]) {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut existing_abs: Vec<Option<String>> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT abstract FROM session_events WHERE session_id = ?1 ORDER BY seq ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![session_id], |r| r.get::<_, Option<String>>(0)) {
+            for r in rows.flatten() {
+                existing_abs.push(r);
+            }
+        }
+    }
     let Ok(tx) = conn.unchecked_transaction() else {
         return;
     };
@@ -306,7 +388,7 @@ pub fn replace_session_lines(session_id: &str, lines: &[String]) {
         "DELETE FROM session_events WHERE session_id = ?1",
         params![session_id],
     );
-    for ln in lines {
+    for (idx, ln) in lines.iter().enumerate() {
         let trimmed = ln.trim();
         if trimmed.is_empty() {
             continue;
@@ -317,9 +399,14 @@ pub fn replace_session_lines(session_id: &str, lines: &[String]) {
                 .get("data")
                 .map(|d| d.to_string())
                 .unwrap_or_else(|| "{}".to_string());
+            let abs_opt = rec
+                .get("abstract")
+                .and_then(|a| a.as_str())
+                .map(String::from)
+                .or_else(|| existing_abs.get(idx).cloned().flatten());
             let _ = tx.execute(
-                "INSERT INTO session_events (session_id, ts, data) VALUES (?1, ?2, ?3)",
-                params![session_id, ts, data_str],
+                "INSERT INTO session_events (session_id, ts, data, abstract) VALUES (?1, ?2, ?3, ?4)",
+                params![session_id, ts, data_str, abs_opt],
             );
         }
     }
@@ -340,6 +427,10 @@ pub fn delete_session_events(session_id: &str) {
         "DELETE FROM session_snapshots WHERE session_id = ?1",
         params![session_id],
     );
+    let _ = conn.execute(
+        "DELETE FROM session_exported_files WHERE session_id = ?1",
+        params![session_id],
+    );
 }
 
 pub fn save_session_diff(diff_id: &str, session_id: &str, ts: u64, data: &str) {
@@ -358,6 +449,93 @@ pub fn load_session_diff(diff_id: &str) -> Option<String> {
         |r| r.get(0),
     )
     .ok()
+}
+
+pub fn save_session_exported_file(
+    id: &str,
+    session_id: &str,
+    ts: u64,
+    file_path: &str,
+    file_name: &str,
+    ext: &str,
+    kind: &str,
+    mcp_id: &str,
+) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "INSERT OR REPLACE INTO session_exported_files (id, session_id, ts, file_path, file_name, ext, kind, mcp_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, session_id, ts as i64, file_path, file_name, ext, kind, mcp_id],
+    );
+}
+
+pub fn list_session_exported_file_ids(session_id: &str) -> std::collections::HashSet<String> {
+    let mut set = std::collections::HashSet::new();
+    if session_id.trim().is_empty() {
+        return set;
+    }
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(mut stmt) = conn.prepare("SELECT id FROM session_exported_files WHERE session_id = ?1") {
+        if let Ok(rows) = stmt.query_map(params![session_id], |r| r.get::<_, String>(0)) {
+            for id in rows.flatten() {
+                set.insert(id);
+            }
+        }
+    }
+    set
+}
+
+pub fn delete_session_exported_files_by_ids(ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    for id in ids {
+        let _ = conn.execute("DELETE FROM session_exported_files WHERE id = ?1", params![id]);
+    }
+}
+
+pub fn get_session_exported_file_path(id: &str) -> Option<String> {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    conn.query_row(
+        "SELECT file_path FROM session_exported_files WHERE id = ?1",
+        params![id],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn read_session_events_with_seq(session_id: &str) -> Vec<(i64, u64, String)> {
+    if session_id.trim().is_empty() {
+        return Vec::new();
+    }
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = match conn.prepare(
+        "SELECT seq, ts, data FROM session_events WHERE session_id = ?1 ORDER BY seq ASC",
+    ) {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    let rows = stmt.query_map(params![session_id], |r| {
+        let seq: i64 = r.get(0)?;
+        let ts: i64 = r.get(1)?;
+        let data_str: String = r.get(2)?;
+        Ok((seq, ts as u64, data_str))
+    });
+    let mut out = Vec::new();
+    if let Ok(iter) = rows {
+        for item in iter.flatten() {
+            out.push(item);
+        }
+    }
+    out
+}
+
+pub fn update_session_event_by_seq(seq: i64, data_str: &str) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "UPDATE session_events SET data = ?1 WHERE seq = ?2",
+        params![data_str, seq],
+    );
 }
 
 pub fn save_file_snapshot(session_id: &str, turn_ts: u64, file_path: &str, existed: bool, content: &str) {
@@ -614,6 +792,63 @@ pub fn save_project_force_semantic(project_key: &str, enabled: bool) {
 pub fn clear_all_project_force_semantic() {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute("UPDATE project_settings SET force_semantic_search = 0", []);
+}
+
+pub fn load_project_custom_path(project_key: &str) -> Option<String> {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    conn.query_row(
+        "SELECT custom_path FROM project_settings WHERE project_key = ?1",
+        params![project_key],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty())
+}
+
+pub fn save_project_custom_path(project_key: &str, custom_path: Option<&str>) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let val = custom_path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let _ = conn.execute(
+        "INSERT INTO project_settings (project_key, force_semantic_search, custom_path)
+         VALUES (?1, 0, ?2)
+         ON CONFLICT(project_key) DO UPDATE SET
+           custom_path = excluded.custom_path",
+        params![project_key, val],
+    );
+}
+
+pub fn list_custom_project_paths() -> Vec<(String, String)> {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = match conn.prepare("SELECT project_key, custom_path FROM project_settings WHERE custom_path IS NOT NULL AND TRIM(custom_path) != ''") {
+        Ok(s) => s,
+        Err(_) => return vec![],
+    };
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+    let mut out = vec![];
+    if let Ok(iter) = rows {
+        for r in iter.flatten() {
+            out.push(r);
+        }
+    }
+    out
+}
+
+pub fn list_force_semantic_projects() -> Vec<String> {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let mut stmt = match conn.prepare("SELECT project_key FROM project_settings WHERE force_semantic_search != 0") {
+        Ok(s) => s,
+        Err(_) => return vec![],
+    };
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0));
+    let mut out = vec![];
+    if let Ok(iter) = rows {
+        for r in iter.flatten() {
+            out.push(r);
+        }
+    }
+    out
 }
 
 pub fn get_meta(key: &str) -> Option<String> {

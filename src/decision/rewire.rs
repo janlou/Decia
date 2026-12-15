@@ -49,22 +49,21 @@ pub fn quoted_args(text: &str) -> Vec<String> {
 /// Map a raw decision-model choice onto a known tool name (or chat)
 pub fn normalize_choice(c: &str) -> String {
     let lower = c.trim().to_lowercase();
-    for (_srv, tool) in crate::mcp::get_cached_tools_sync() {
+    for (srv, tool) in crate::mcp::get_cached_tools_sync() {
+        let qname = crate::mcp::qualified_mcp_name(&srv, &tool.name);
+        let q_low = qname.to_lowercase();
         let t_low = tool.name.to_lowercase();
         let mcp_low = format!("mcp:{}", t_low);
-        if lower == mcp_low || lower == t_low || lower.contains(&mcp_low) {
-            return format!("mcp:{}", tool.name);
+        if lower == q_low || lower == mcp_low || lower == t_low || lower.contains(&q_low) || lower.contains(&mcp_low) {
+            return qname;
         }
     }
     if lower.contains("mcp:") {
         if let Some(pos) = lower.find("mcp:") {
             let rest = &lower[pos..];
             let name = rest.split_whitespace().next().unwrap_or(rest).trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ':' && ch != '-' && ch != '_');
-            let bare = name.strip_prefix("mcp:").unwrap_or(name);
-            for (_, tool) in crate::mcp::get_cached_tools_sync() {
-                if tool.name.eq_ignore_ascii_case(bare) {
-                    return format!("mcp:{}", tool.name);
-                }
+            if let Some((srv, tool)) = crate::mcp::find_tool_with_server(name) {
+                return crate::mcp::qualified_mcp_name(&srv, &tool.name);
             }
             return name.to_string();
         }
@@ -85,7 +84,7 @@ pub fn normalize_choice(c: &str) -> String {
     }
     for (srv, tool) in crate::mcp::get_cached_tools_sync() {
         if lower.contains(&tool.name.to_lowercase()) || lower.contains(&srv.name.to_lowercase()) {
-            return format!("mcp:{}", tool.name);
+            return crate::mcp::qualified_mcp_name(&srv, &tool.name);
         }
     }
     let settings = crate::storage::read_settings();

@@ -1153,6 +1153,135 @@ pub async fn get_or_create_local_bridge(target_port: u16) -> Result<u16, String>
     Ok(bridge_port)
 }
 
+fn percent_decode_str(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push((a * 16 + b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn encode_file_url_path(p: &str) -> String {
+    let norm = p.replace('\\', "/");
+    let mut out = String::from("file:///");
+    let trimmed = norm.trim_start_matches('/');
+    for b in trimmed.as_bytes() {
+        match b {
+            b' ' => out.push_str("%20"),
+            b'#' => out.push_str("%23"),
+            b'?' => out.push_str("%3F"),
+            b'%' => out.push_str("%25"),
+            _ => out.push(*b as char),
+        }
+    }
+    out
+}
+
+fn is_local_file_target(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    if lower.starts_with("file://") || s.starts_with('/') {
+        return true;
+    }
+    let b = s.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+fn resolve_sandboxed_local_browser_url(
+    raw: &str,
+    settings: &crate::storage::Settings,
+) -> Result<String, String> {
+    let mut path_str = raw.trim().to_string();
+    let lower = path_str.to_ascii_lowercase();
+    if lower.starts_with("file://") {
+        let rest = &path_str[7..];
+        let rest_lc = rest.to_ascii_lowercase();
+        let after_host = if let Some(r) = rest_lc.strip_prefix("localhost/") {
+            &rest[(rest.len() - r.len())..]
+        } else if rest.starts_with('/') {
+            &rest[1..]
+        } else {
+            return Err("Sandbox blocked: remote UNC file:// host is not allowed".to_string());
+        };
+        let decoded = percent_decode_str(after_host);
+        if cfg!(windows) {
+            path_str = decoded;
+        } else {
+            path_str = format!("/{}", decoded.trim_start_matches('/'));
+        }
+    }
+
+    if path_str.starts_with(r"\\") || path_str.starts_with("//") {
+        return Err("Sandbox blocked: UNC network paths are not allowed".to_string());
+    }
+
+    if cfg!(windows) && path_str.starts_with("/mnt/") && path_str.len() >= 7 {
+        let b = path_str.as_bytes();
+        if b[5].is_ascii_alphabetic() && b[6] == b'/' {
+            let drive = (b[5] as char).to_ascii_uppercase();
+            path_str = format!("{}:/{}", drive, &path_str[7..]);
+        }
+    }
+
+    if crate::sandbox::is_protected_decia_path(&path_str) {
+        return Err("Sandbox blocked: access to protected Decia database/settings files is denied".to_string());
+    }
+
+    let norm_lc = path_str.replace('\\', "/").to_ascii_lowercase();
+    for bad in [
+        "/.ssh/", "/.aws/", "/.gnupg/", "/.env", "/.npmrc", "/.pypirc",
+        "/id_rsa", "/id_ed25519", "/credentials", "/etc/shadow", "/etc/passwd",
+        "/windows/system32/config",
+    ] {
+        if norm_lc.contains(bad) || norm_lc.ends_with("/.env") {
+            return Err("Sandbox blocked: access to sensitive system or credential files is denied".to_string());
+        }
+    }
+
+    let p = std::path::Path::new(&path_str);
+    if !p.exists() {
+        return Err(format!("Local file not found: {}", path_str));
+    }
+
+    let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut canon_str = canon.to_string_lossy().to_string();
+    if canon_str.starts_with(r"\\?\") {
+        canon_str = canon_str[4..].to_string();
+    }
+
+    if crate::sandbox::is_protected_decia_path(&canon_str) {
+        return Err("Sandbox blocked: access to protected Decia database/settings files is denied".to_string());
+    }
+
+    let access_mode = settings.access_level.as_deref().unwrap_or("ask");
+    if crate::sandbox::SandboxMode::from_access_mode(access_mode) == crate::sandbox::SandboxMode::Restricted {
+        let proj_root = std::fs::canonicalize(crate::projects::projects_dir())
+            .unwrap_or_else(|_| crate::projects::projects_dir());
+        let mut proj_str = proj_root.to_string_lossy().to_string();
+        if proj_str.starts_with(r"\\?\") {
+            proj_str = proj_str[4..].to_string();
+        }
+        let canon_cmp = canon_str.replace('\\', "/").to_ascii_lowercase();
+        let proj_cmp = proj_str.replace('\\', "/").to_ascii_lowercase();
+        if !canon_cmp.starts_with(&proj_cmp) {
+            return Err("Sandbox blocked (restricted mode): local browser navigation is limited to the projects workspace".to_string());
+        }
+    }
+
+    Ok(encode_file_url_path(&canon_str))
+}
+
 /// Navigates to a URL
 pub async fn browser_navigate(raw_url: &str) -> Result<BrowserState, String> {
     let settings = crate::storage::read_settings();
@@ -1164,10 +1293,13 @@ pub async fn browser_navigate(raw_url: &str) -> Result<BrowserState, String> {
         .trim_matches(|c: char| c == '`' || c == '"' || c == '\'' || c == '<' || c == '>')
         .replace("http: //", "http://")
         .replace("https: //", "https://")
+        .replace("file: //", "file://")
         .trim()
         .to_string();
 
-    if !target_url.starts_with("http://") && !target_url.starts_with("https://") && !target_url.starts_with("about:") {
+    if is_local_file_target(&target_url) {
+        target_url = resolve_sandboxed_local_browser_url(&target_url, &settings)?;
+    } else if !target_url.starts_with("http://") && !target_url.starts_with("https://") && !target_url.starts_with("about:") {
         let lower = target_url.to_lowercase();
         if lower.starts_with("localhost") || lower.starts_with("127.0.0.1") || lower.starts_with("0.0.0.0") || lower.starts_with("10.255.255.254") {
             target_url = format!("http://{}", target_url);

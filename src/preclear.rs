@@ -185,7 +185,7 @@ pub async fn ask_llm_preclear(
             {"role":"system","content": base_sys},
             {"role":"user","content": prompt}
         ],
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "temperature": 0.15,
     });
     crate::model_caps::sanitize_payload_for_model("", &model, &mut body);

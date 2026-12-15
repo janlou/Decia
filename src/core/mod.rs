@@ -230,6 +230,7 @@ pub async fn agent_cmd_stream(Json(q): Json<AgentQuery>) -> Response {
         session_runs().lock().unwrap().insert(session_id.clone(), this_run_id.clone());
     }
     let log_session = session_id.clone();
+    let start_truncate_gen = crate::sessions::get_session_truncate_gen(&session_id);
     let cancel = register_cancel(&q.run_id);
     let preclear_skip = register_skip(&q.run_id);
     tokio::spawn(async move {
@@ -249,29 +250,40 @@ pub async fn agent_cmd_stream(Json(q): Json<AgentQuery>) -> Response {
                log as it is produced, independent of the browser (which may
                close, crash or switch sessions mid-run) */
             if !emit_session.is_empty() {
+                let not_truncated = crate::sessions::get_session_truncate_gen(&emit_session) == start_truncate_gen;
                 let is_current = if !run_id_for_emit.is_empty() {
                     session_runs().lock().unwrap().get(&emit_session).map_or(true, |id| id == &run_id_for_emit)
                 } else {
                     true
                 };
-                if is_current {
+                if not_truncated && is_current {
                     sessions_append_event(&emit_session, &ev);
                 }
             }
             let _ = tx2.try_send(ev.to_string() + "\n");
         };
+        let orig_user_message = message.clone();
         let cancel_flag = cancel.clone();
-        let payload = run_agent_flow(message, images, &mut emit, cancel, preclear_skip, session_id.clone()).await;
+        let mut payload = run_agent_flow(message, images, &mut emit, cancel, preclear_skip, session_id.clone()).await;
         let _was_cancelled = cancel_flag.as_ref().map_or(false, |c| c.load(std::sync::atomic::Ordering::Relaxed));
         unregister_cancel(&run_id);
         unregister_skip(&run_id);
         if !log_session.is_empty() {
+            let not_truncated = crate::sessions::get_session_truncate_gen(&log_session) == start_truncate_gen;
             let is_current = if !this_run_id.is_empty() {
                 session_runs().lock().unwrap().get(&log_session).map_or(true, |id| id == &this_run_id)
             } else {
                 true
             };
-            if is_current {
+            if not_truncated && is_current {
+                if payload.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+                    let model_abs = payload.get("abstract").and_then(serde_json::Value::as_str);
+                    let final_abs = compute_turn_abstract(&orig_user_message, model_abs);
+                    crate::db::update_latest_user_msg_abstract(&log_session, &final_abs);
+                }
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.remove("abstract");
+                }
                 sessions_append_event(&log_session, &payload);
             }
         }
@@ -634,6 +646,22 @@ async fn execute_single_native_tool(
     (exec_name, args, ok, out_str, diff_obj)
 }
 
+fn compute_turn_abstract(user_msg: &str, model_abstract: Option<&str>) -> String {
+    let user_norm = user_msg.trim().to_string();
+    let user_len = user_norm.chars().count();
+    if user_len <= 120 {
+        return user_norm;
+    }
+    if let Some(raw_abs) = model_abstract {
+        let abs_clean = raw_abs.trim().to_string();
+        let abs_len = abs_clean.chars().count();
+        if abs_len > 0 && abs_len < user_len {
+            return abs_clean;
+        }
+    }
+    user_norm
+}
+
 const RESUME_MARKER: &str = "__DECIA_RESUME__";
 
 #[derive(Clone)]
@@ -645,6 +673,7 @@ struct NativeResumeCheckpoint {
     planned_subtasks: Vec<String>,
     remaining_subtasks: Vec<String>,
     active_subtask: Option<String>,
+    set_plans_used: bool,
     tools_tokens: usize,
     send_tools: bool,
 }
@@ -781,8 +810,10 @@ async fn run_native_tool_loop(
     let mut planned_subtasks: Vec<String> = Vec::new();
     let mut remaining_subtasks: Vec<String> = Vec::new();
     let mut active_subtask: Option<String> = None;
+    let mut set_plans_used = false;
     let mut executed_any_tool = false;
     let mut final_reply = String::new();
+    let mut final_abstract: Option<String> = None;
     let mut effective_message = message.to_string();
 
     if let Some(cp) = resume_cp {
@@ -793,6 +824,7 @@ async fn run_native_tool_loop(
         planned_subtasks = cp.planned_subtasks;
         remaining_subtasks = cp.remaining_subtasks;
         active_subtask = cp.active_subtask;
+        set_plans_used = cp.set_plans_used;
         tools_tokens = cp.tools_tokens;
         state_card = LiveStateCard::new(&effective_message);
     }
@@ -864,6 +896,7 @@ async fn run_native_tool_loop(
                         planned_subtasks: planned_subtasks.clone(),
                         remaining_subtasks: remaining_subtasks.clone(),
                         active_subtask: active_subtask.clone(),
+                        set_plans_used,
                         tools_tokens,
                         send_tools,
                     };
@@ -934,56 +967,11 @@ async fn run_native_tool_loop(
             break;
         }
 
-        executed_any_tool = true;
-        if planned_subtasks.is_empty() {
-            let extracted = crate::sessions::extract_planned_tasks(&turn.content);
-            let tasks = extracted.unwrap_or_else(|| {
-                let mut phases: Vec<String> = Vec::new();
-                let mut has_read = false;
-                let mut has_edit = false;
-                let mut has_verify = false;
-                for tc in &turn.tool_calls {
-                    if tc.name == "subagent" {
-                        let r = tc.arguments.get("role").and_then(|v| v.as_str()).unwrap_or("Researcher").trim();
-                        let label = format!("Sub-Agent: {}", r.chars().take(42).collect::<String>());
-                        if !phases.contains(&label) { phases.push(label); }
-                    } else if crate::native_tools::is_read_only_tool(&tc.name) {
-                        has_read = true;
-                    } else if matches!(tc.name.as_str(), "edit_file" | "write_file" | "create_file") {
-                        has_edit = true;
-                    } else {
-                        has_verify = true;
-                    }
-                }
-                if has_read && phases.is_empty() { phases.push("Inspect codebase & files".to_string()); }
-                if has_edit { phases.push("Apply code changes".to_string()); }
-                if has_verify { phases.push("Run commands & verify".to_string()); }
-                phases
-            });
-            if !tasks.is_empty() {
-                planned_subtasks = tasks;
-                emit(serde_json::json!({ "ev": "decision_match_start", "tasks": &planned_subtasks }));
-                remaining_subtasks = planned_subtasks.clone();
-                let first = remaining_subtasks.remove(0);
-                emit(serde_json::json!({ "ev": "subtask_start", "title": &first, "ts": crate::sessions::now_ms() }));
-                active_subtask = Some(first);
-            }
-        } else if active_subtask.is_none() {
-            let phase_title = if turn.tool_calls.iter().any(|tc| matches!(tc.name.as_str(), "edit_file" | "write_file" | "create_file")) {
-                "Apply code changes".to_string()
-            } else if turn.tool_calls.iter().any(|tc| !crate::native_tools::is_read_only_tool(&tc.name)) {
-                "Run commands & verify".to_string()
-            } else {
-                "Inspect additional files".to_string()
-            };
-            emit(serde_json::json!({ "ev": "subtask_start", "title": &phase_title, "ts": crate::sessions::now_ms() }));
-            active_subtask = Some(phase_title);
-        }
-
-        let clean_prose = crate::decision::sanitize_user_facing_reply(&crate::sessions::strip_agent_message(&turn.content));
-        if !clean_prose.is_empty() {
-            emit(serde_json::json!({ "ev": "agent_message", "text": &clean_prose, "ts": crate::sessions::now_ms() }));
-        }
+        let set_plans_calls: Vec<&crate::decision::NativeToolCall> =
+            turn.tool_calls.iter().filter(|tc| tc.name == "set_plans").collect();
+        let non_finish_calls: Vec<&crate::decision::NativeToolCall> =
+            turn.tool_calls.iter().filter(|tc| tc.name != "finish" && tc.name != "set_plans").collect();
+        let finish_call = turn.tool_calls.iter().rev().find(|tc| tc.name == "finish");
 
         let tc_json: Vec<serde_json::Value> = turn.tool_calls.iter().map(|tc| {
             serde_json::json!({
@@ -998,15 +986,58 @@ async fn run_native_tool_loop(
             "tool_calls": tc_json
         }));
 
-        // Parallel execution when all tool calls in this turn are read-only & count > 1,
-        // or when all tool calls are `subagent` calls (capped at 3 concurrent per batch).
-        let can_parallel = turn.tool_calls.len() > 1
-            && turn.tool_calls.iter().all(|tc| crate::native_tools::is_read_only_tool(&tc.name));
-        let can_parallel_subagents = turn.tool_calls.len() > 1
-            && turn.tool_calls.iter().all(|tc| tc.name == "subagent");
+        for sp in &set_plans_calls {
+            let reply_json = if set_plans_used {
+                "{\"ok\":false,\"error\":\"set_plans can only be called once per user turn\"}"
+            } else {
+                let raw_plans: Vec<String> = sp.arguments.get("plans")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+                            .filter(|s| !s.is_empty())
+                            .take(5)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if raw_plans.len() < 2 {
+                    "{\"ok\":false,\"error\":\"set_plans requires 2 to 5 steps (omit for single-step tasks)\"}"
+                } else {
+                    set_plans_used = true;
+                    let had_active = active_subtask.is_some();
+                    planned_subtasks = raw_plans;
+                    remaining_subtasks = planned_subtasks.clone();
+                    emit(serde_json::json!({ "ev": "decision_match_start", "tasks": &planned_subtasks, "replace": had_active }));
+                    let first = remaining_subtasks.remove(0);
+                    emit(serde_json::json!({ "ev": "subtask_start", "title": &first, "ts": crate::sessions::now_ms() }));
+                    active_subtask = Some(first);
+                    "{\"ok\":true}"
+                }
+            };
+            messages.push(serde_json::json!({
+                "role": "tool",
+                "tool_call_id": sp.id,
+                "content": reply_json
+            }));
+        }
+
+        if !non_finish_calls.is_empty() {
+            executed_any_tool = true;
+            let clean_prose = crate::decision::sanitize_user_facing_reply(&crate::sessions::strip_agent_message(&turn.content));
+            if !clean_prose.is_empty() {
+                emit(serde_json::json!({ "ev": "agent_message", "text": &clean_prose, "ts": crate::sessions::now_ms() }));
+            }
+        }
+
+        // Parallel execution when all non-finish tool calls in this turn are read-only & count > 1,
+        // or when all non-finish tool calls are `subagent` calls (capped at 3 concurrent per batch).
+        let can_parallel = non_finish_calls.len() > 1
+            && non_finish_calls.iter().all(|tc| crate::native_tools::is_read_only_tool(&tc.name));
+        let can_parallel_subagents = non_finish_calls.len() > 1
+            && non_finish_calls.iter().all(|tc| tc.name == "subagent");
 
         if can_parallel_subagents {
-            for chunk in turn.tool_calls.chunks(3) {
+            for chunk in non_finish_calls.chunks(3) {
                 if cancelled() { break; }
                 let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<serde_json::Value>();
                 let futs = chunk.iter().map(|tc| {
@@ -1042,22 +1073,22 @@ async fn run_native_tool_loop(
                 for (tc_id, role, ok, out_str) in batch_results {
                     let payload = serde_json::json!({ "ok": ok, "action": "subagent", "tool": "subagent", "args": [&role], "reply": &out_str });
                     advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, "subagent", &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
-                    let truncated_out: String = out_str.chars().take(12000).collect();
-                    messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc_id, "content": truncated_out }));
+                    let content_out: String = out_str.chars().take(12000).collect();
+                    messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc_id, "content": content_out }));
                 }
             }
         } else if can_parallel {
             // Sequential access gate pre-check first
             let var_base = if session_proj.is_empty() { None } else { Some(session_proj.to_string()) };
-            let mut gated_results: Vec<Option<String>> = Vec::with_capacity(turn.tool_calls.len());
-            for tc in &turn.tool_calls {
+            let mut gated_results: Vec<Option<String>> = Vec::with_capacity(non_finish_calls.len());
+            for tc in &non_finish_calls {
                 let (exec_name, args) = crate::native_tools::tool_call_to_exec_args(&tc.name, &tc.arguments, session_proj);
                 match crate::access::access_gate(&exec_name, &args, &var_base, session_id, ui_watch, &mut run_allow, &mut run_noask, &mut notes, emit).await {
                     crate::access::AccessVerdict::Proceed => gated_results.push(None),
                     crate::access::AccessVerdict::Blocked(reason) => gated_results.push(Some(reason)),
                 }
             }
-            let futs = turn.tool_calls.iter().enumerate().map(|(i, tc)| {
+            let futs = non_finish_calls.iter().enumerate().map(|(i, tc)| {
                 let abort_opt = gated_results[i].clone();
                 let (exec_name, args) = crate::native_tools::tool_call_to_exec_args(&tc.name, &tc.arguments, session_proj);
                 let sid = session_id.to_string();
@@ -1081,7 +1112,7 @@ async fn run_native_tool_loop(
             let results = futures_util::future::join_all(futs).await;
             let mut parallel_images: Vec<(String, String)> = Vec::new();
             for (i, (exec_name, args, ok, mut out_str)) in results.into_iter().enumerate() {
-                let tc = &turn.tool_calls[i];
+                let tc = non_finish_calls[i];
                 if ok && out_str.starts_with("IMAGE_FILE|") {
                     let parts: Vec<&str> = out_str.splitn(4, '|').collect();
                     if parts.len() == 4 {
@@ -1102,7 +1133,7 @@ async fn run_native_tool_loop(
                 if ok && exec_name == "read_file" && !msg_out.starts_with("Loaded image '") {
                     let rkey = args.join("|").replace('\\', "/").to_lowercase();
                     if !read_cache.insert(rkey) {
-                        msg_out = "Already in context above (file unchanged — reuse previous read_file output).".to_string();
+                        msg_out = "Already in context above (file unchanged — reuse previous read output).".to_string();
                     }
                 }
                 let truncated_out: String = msg_out.chars().take(12000).collect();
@@ -1112,13 +1143,13 @@ async fn run_native_tool_loop(
                 messages.push(serde_json::json!({
                     "role": "user",
                     "content": [
-                        { "type": "text", "text": format!("[Visual inspection of image read by read_file: {}]", img_path) },
+                        { "type": "text", "text": format!("[Visual inspection of image read by read: {}]", img_path) },
                         { "type": "image_url", "image_url": { "url": data_url } }
                     ]
                 }));
             }
         } else {
-            for tc in &turn.tool_calls {
+            for tc in &non_finish_calls {
                 if cancelled() { break; }
                 if tc.name == "subagent" {
                     let role = tc.arguments.get("role").and_then(|v| v.as_str()).unwrap_or("Researcher").trim().to_string();
@@ -1131,8 +1162,8 @@ async fn run_native_tool_loop(
                     ).await;
                     let payload = serde_json::json!({ "ok": ok, "action": "subagent", "tool": "subagent", "args": [&role], "reply": &out_str });
                     advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, "subagent", &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
-                    let truncated_out: String = out_str.chars().take(12000).collect();
-                    messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": truncated_out }));
+                    let content_out: String = out_str.chars().take(12000).collect();
+                    messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": content_out }));
                     continue;
                 }
                 let (exec_name, args, ok, out_str, diff_opt) = execute_single_native_tool(
@@ -1158,6 +1189,7 @@ async fn run_native_tool_loop(
                 let payload = serde_json::json!({ "ok": ok, "action": &exec_name, "tool": &exec_name, "args": &args, "reply": &out_str });
                 state_card.record_step(&exec_name, &args, ok, &out_str, diff_opt.as_ref());
                 advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, &exec_name, &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
+                let img_key = format!("__img_{}", tc.id);
                 let mut msg_out = out_str;
                 if ok && matches!(exec_name.as_str(), "edit_file" | "write_file" | "create_file") {
                     if let Some(fp) = args.first() {
@@ -1167,7 +1199,7 @@ async fn run_native_tool_loop(
                 } else if ok && exec_name == "read_file" && !msg_out.starts_with("Loaded image '") {
                     let rkey = args.join("|").replace('\\', "/").to_lowercase();
                     if !read_cache.insert(rkey) {
-                        msg_out = "Already in context above (file unchanged — reuse previous read_file output).".to_string();
+                        msg_out = "Already in context above (file unchanged — reuse previous read output).".to_string();
                     }
                 } else if msg_out.chars().count() > 3500 && !engines.is_empty() && !decision_fb.is_degraded() {
                     let llm_fb = crate::providers::llm_as_decision_engine(settings);
@@ -1184,13 +1216,12 @@ async fn run_native_tool_loop(
                 }
                 let truncated_out: String = msg_out.chars().take(12000).collect();
                 messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": truncated_out }));
-                let img_key = format!("__img_{}", tc.id);
                 if let Some(img_val) = notes.remove(&img_key) {
                     if let (Some(p), Some(u)) = (img_val.get("path").and_then(|v| v.as_str()), img_val.get("url").and_then(|v| v.as_str())) {
                         messages.push(serde_json::json!({
                             "role": "user",
                             "content": [
-                                { "type": "text", "text": format!("[Visual inspection of image read by read_file: {}]", p) },
+                                { "type": "text", "text": format!("[Visual inspection of image read by read: {}]", p) },
                                 { "type": "image_url", "image_url": { "url": u } }
                             ]
                         }));
@@ -1199,26 +1230,23 @@ async fn run_native_tool_loop(
             }
         }
 
-        // Phase-Boundary Micro-Reset: keep System + Tools prefix intact, replace bloated intra-turn
-        // history with the ~200-token Live State Card only when context grows genuinely large
-        // (avoiding premature resets on normal turns that would thrash the KV prefix cache).
-        if messages.len() >= 8 {
-            let est_phase_tokens: usize = messages.iter().map(|m| m.to_string().len() / 4 + 4).sum();
-            let had_edit_this_turn = turn.tool_calls.iter().any(|tc| matches!(tc.name.as_str(), "edit_file" | "write_file" | "create_file"));
-            let micro_reset_threshold = ((ctx_limit as f64) * 0.45).clamp(28_000.0, 48_000.0) as usize;
-            if est_phase_tokens > micro_reset_threshold || (had_edit_this_turn && est_phase_tokens > micro_reset_threshold.saturating_sub(4_000)) {
-                let phase_label = active_subtask.as_deref().unwrap_or("Continue task execution & verification");
-                let card_text = state_card.render_compact_card(phase_label);
-                let sys_msg = messages[0].clone();
-                messages.clear();
-                messages.push(sys_msg);
-                messages.push(serde_json::json!({ "role": "user", "content": card_text }));
-                read_cache.clear();
-                state_card.resets_count += 1;
-                emit(serde_json::json!({
-                    "ev": "note",
-                    "text": format!("Phase micro-reset #{}: context compacted to Live State Card (~200 tok).", state_card.resets_count)
-                }));
+        if let Some(fin) = finish_call {
+            messages.push(serde_json::json!({
+                "role": "tool",
+                "tool_call_id": fin.id,
+                "content": "{\"ok\":true}"
+            }));
+            let fin_msg = fin.arguments.get("message").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let fin_abs = fin.arguments.get("abstract").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if !fin_abs.is_empty() {
+                final_abstract = Some(fin_abs);
+            }
+            if !fin_msg.is_empty() {
+                final_reply = fin_msg;
+                break;
+            } else if !turn.content.trim().is_empty() {
+                final_reply = turn.content;
+                break;
             }
         }
     }
@@ -1230,7 +1258,7 @@ async fn run_native_tool_loop(
     if final_reply.trim().is_empty() && executed_any_tool && !cancelled() {
         messages.push(serde_json::json!({
             "role": "user",
-            "content": "Do NOT call any more tools. Summarize the completed changes, tool results, and final outcome concisely for the user."
+            "content": "Call the `finish` tool (or reply directly without other tools) with a concise summary of the outcome and a short abstract."
         }));
         let mut emit_phase = |phase: &str| {
             emit(serde_json::json!({
@@ -1239,19 +1267,25 @@ async fn run_native_tool_loop(
             }));
         };
         if let Ok(synth) = crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, &messages, tools_opt, Some(&mut emit_phase)).await {
-            if !synth.content.trim().is_empty() {
+            if let Some(fin) = synth.tool_calls.iter().rev().find(|tc| tc.name == "finish") {
+                let fin_msg = fin.arguments.get("message").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                let fin_abs = fin.arguments.get("abstract").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if !fin_abs.is_empty() {
+                    final_abstract = Some(fin_abs);
+                }
+                if !fin_msg.is_empty() {
+                    final_reply = fin_msg;
+                }
+            }
+            if final_reply.trim().is_empty() && !synth.content.trim().is_empty() {
                 final_reply = synth.content;
             }
         }
-        if final_reply.trim().is_empty() {
-            if !all_diffs.is_empty() {
-                let files: Vec<String> = all_diffs.iter()
-                    .filter_map(|d| d.get("file").and_then(|v| v.as_str()).map(String::from))
-                    .collect();
-                final_reply = format!("Updated {} file(s): {}", files.len(), files.join(", "));
-            } else {
-                final_reply = "Completed the requested tool steps.".to_string();
-            }
+        if final_reply.trim().is_empty() && !all_diffs.is_empty() {
+            let files: Vec<String> = all_diffs.iter()
+                .filter_map(|d| d.get("file").and_then(|v| v.as_str()).map(String::from))
+                .collect();
+            final_reply = format!("Updated {} file(s): {}", files.len(), files.join(", "));
         }
     }
 
@@ -1284,8 +1318,15 @@ async fn run_native_tool_loop(
             res["diff"] = all_diffs[0].clone();
         }
     }
+    if let Some(abs_str) = final_abstract {
+        res["abstract"] = serde_json::json!(abs_str);
+    }
     if !suggested_rules.is_empty() {
         res["suggested_rules"] = serde_json::json!(suggested_rules);
+    }
+    let exported_files = crate::exported_files::finalize_turn_exports(session_id);
+    if !exported_files.is_empty() {
+        res["exported_files"] = serde_json::json!(exported_files);
     }
     Ok(res)
 }
@@ -1603,6 +1644,7 @@ pub async fn run_agent_flow(
         message
     };
     let flow_start = std::time::Instant::now();
+    crate::exported_files::clear_turn_candidates(&session_id);
     let _working_guard = SessionWorkingGuard::new(session_id.clone());
     let cancelled = || cancel.as_ref().map_or(false, |c| c.load(std::sync::atomic::Ordering::Relaxed));
     let settings = read_settings();
@@ -1810,13 +1852,23 @@ pub async fn run_agent_flow(
             None
         };
         let is_fresh_session = existing_sess_tools.is_none() && !crate::sessions::session_has_turns(&session_id);
-        let mcp_names: Vec<String> = crate::mcp::get_cached_tools_sync()
+        let mcp_entries: Vec<(String, String)> = crate::mcp::get_cached_tools_sync()
             .into_iter()
-            .map(|(_, t)| format!("mcp:{}", t.name))
+            .map(|(srv, t)| {
+                let qname = crate::mcp::qualified_mcp_name(&srv, &t.name);
+                let short_desc: String = t.description.chars().take(90).collect();
+                let summary = if short_desc.trim().is_empty() {
+                    format!("{} [MCP: {}]", qname, srv.name)
+                } else {
+                    format!("{} [MCP: {}]: {}", qname, srv.name, short_desc)
+                };
+                (qname, summary)
+            })
             .collect();
+        let mcp_names: Vec<String> = mcp_entries.iter().map(|(n, _)| n.clone()).collect();
 
         let mut role1_needs_tools = true;
-        if !engines.is_empty() && (is_fresh_session || !mcp_names.is_empty()) && !decision_fb.is_degraded() {
+        if !engines.is_empty() && (is_fresh_session || !mcp_entries.is_empty()) && !decision_fb.is_degraded() {
             let llm_fb_eng = crate::providers::llm_as_decision_engine(&settings);
             let (needs_t, matched_mcp, err_opt) = crate::decision::classify_session_start_and_mcp(
                 &client,
@@ -1824,7 +1876,7 @@ pub async fn run_agent_flow(
                 llm_fb_eng.as_ref(),
                 &message,
                 is_fresh_session,
-                &mcp_names,
+                &mcp_entries,
                 &cancelled,
             ).await;
             if let Some(err) = err_opt {
@@ -1833,7 +1885,11 @@ pub async fn run_agent_flow(
             role1_needs_tools = needs_t;
             if !matched_mcp.is_empty() && !session_id.is_empty() {
                 crate::sessions::record_session_tools(&session_id, &matched_mcp);
+            } else if decision_fb.is_degraded() && !mcp_names.is_empty() && !session_id.is_empty() {
+                crate::sessions::record_session_tools(&session_id, &mcp_names);
             }
+        } else if !mcp_names.is_empty() && !session_id.is_empty() {
+            crate::sessions::record_session_tools(&session_id, &mcp_names);
         }
 
         let send_tools = if existing_sess_tools.is_some() {
@@ -2692,7 +2748,7 @@ pub async fn run_agent_flow(
                 // Cache hit rate optimization: Fixed prefixes [Available Tools] and [User Request] placed first,
                 // dynamic [Observation] placed last.
                 let follow_prompt = format!(
-                    "[Available Tools]:\n{}\n\n[User Request]:\n{}\n\n[Observation from previous step]:\n{}\n\nReview the observation and user request. If a follow-up action is needed to fulfill the request, output ACTIONS: at the end followed by the action bullets; you may prefix ACTIONS: with an extremely brief note to the user in their language (max 1 short sentence, without tool names or emojis) ONLY when a distinct sub-task was just completed or a new major sub-task phase is starting (do not output notes for minor intermediate steps). When you confirm that all user requests and goals from their message have been completely fulfilled, output your concise final response prefixed with `FINISH: ` (e.g. FINISH: <concise final answer>). Note: When mentioning Decia or the project name, output it as normal text without wrapping it in backticks or code blocks.",
+                    "[Available Tools]:\n{}\n\n[User Request]:\n{}\n\n[Observation from previous step]:\n{}\n\nReview the observation and user request. If a follow-up action is needed to fulfill the request, output ACTIONS: at the end followed by the action bullets; otherwise output your concise, direct final answer without unnecessary verbosity. Note: When mentioning Decia or the project name, output it as normal text without wrapping it in backticks or code blocks.",
                     tool_docs.trim(),
                     message.trim(),
                     obs_output.trim()
@@ -2883,6 +2939,10 @@ pub async fn run_agent_flow(
                 obj.insert("diffs".to_string(), serde_json::json!([d]));
             }
         }
+        let exported_files = crate::exported_files::finalize_turn_exports(&session_id);
+        if !exported_files.is_empty() {
+            obj.insert("exported_files".to_string(), serde_json::json!(exported_files));
+        }
     }
     payload
 }
@@ -3020,7 +3080,7 @@ async fn resolve_exec_command_args(
                 {"role": "user", "content": prompt}
             ],
             "temperature": 0.1,
-            "max_tokens": 4096
+            "max_tokens": 8192
         });
         crate::model_caps::sanitize_payload_for_model("", &model, &mut body);
 
@@ -3419,7 +3479,7 @@ pub async fn resolve_web_search_query(
                     "content": search_prompt
                 }
             ],
-            "max_tokens": 4096
+            "max_tokens": 8192
         });
 
         let mut req = client.post(&url)
@@ -3675,7 +3735,7 @@ Return ONLY the raw JSON object."#
                 {"role": "user", "content": prompt_sys}
             ],
             "temperature": 0.1,
-            "max_tokens": 4096
+            "max_tokens": settings.response_max_tokens()
         });
         if effort == "low" {
             body["reasoning_effort"] = serde_json::json!("low");
@@ -3973,7 +4033,7 @@ async fn run_advisor_consult(
             { "role": "user", "content": user_prompt }
         ],
         "temperature": 0.2,
-        "max_tokens": 1024
+        "max_tokens": settings.response_max_tokens()
     });
     crate::model_caps::sanitize_payload_for_model(&pid, &model, &mut body);
 
@@ -4189,9 +4249,9 @@ pub async fn run_agent_flow_once(
 
     let direct_tool = if let Some(idx) = message.find("mcp:") {
         let after = &message[idx + 4..];
-        let tool_part = after.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_').next().unwrap_or("");
-        if let Some(tool_info) = crate::mcp::find_tool_info(tool_part) {
-            Some(format!("mcp:{}", tool_info.name))
+        let tool_part = after.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_' && c != ':').next().unwrap_or("");
+        if let Some((srv, tool_info)) = crate::mcp::find_tool_with_server(tool_part) {
+            Some(crate::mcp::qualified_mcp_name(&srv, &tool_info.name))
         } else {
             None
         }

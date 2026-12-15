@@ -214,6 +214,7 @@ pub async fn get_settings() -> Json<serde_json::Value> {
                 "decision_host": p.host.clone().unwrap_or_default(),
                 "decision_model": p.decision_model.clone().unwrap_or_default(),
                 "llm_model": p.llm_model.clone().unwrap_or_default(),
+                "backup_llm_models": p.backup_llm_models,
                 "advisor_model": p.advisor_model.clone().unwrap_or_default(),
                 "active_decision": p.active_decision == Some(true),
                 "active_llm": p.active_llm == Some(true),
@@ -261,6 +262,7 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
     if settings.lang.is_none() { settings.lang = cur.lang.clone(); }
     if settings.accent.is_none() { settings.accent = cur.accent.clone(); }
     if settings.theme.is_none() { settings.theme = cur.theme.clone(); }
+    if settings.ui_template.is_none() { settings.ui_template = cur.ui_template.clone(); }
     if settings.font_size.is_none() { settings.font_size = cur.font_size.clone(); }
     if settings.reduced_motion.is_none() { settings.reduced_motion = cur.reduced_motion; }
     if settings.auto_collapse_details.is_none() { settings.auto_collapse_details = cur.auto_collapse_details; }
@@ -509,7 +511,7 @@ pub async fn provider_test(Json(req): Json<TestReq>) -> Json<serde_json::Value> 
         if let Some((url, auth, _)) = crate::providers::resolve_provider_decision(&p, host_card) {
             if req.id == "alibaba-qwen" {
                 if model.is_empty() {
-                    (false, 400, "Model name is empty / نام مدل مشخص نشده است".to_string())
+                    (false, 400, "Model name is empty".to_string())
                 } else {
                     jpost(&client, &url, auth, Some(&serde_json::json!({
                         "model": model,
@@ -519,7 +521,7 @@ pub async fn provider_test(Json(req): Json<TestReq>) -> Json<serde_json::Value> 
                 }
             } else if is_openrouter {
                 if model.is_empty() {
-                    (false, 400, "Model name is empty / نام مدل مشخص نشده است".to_string())
+                    (false, 400, "Model name is empty".to_string())
                 } else {
                     jpost_openrouter(&client, &url, &key, &serde_json::json!({
                         "model": model,
@@ -534,7 +536,7 @@ pub async fn provider_test(Json(req): Json<TestReq>) -> Json<serde_json::Value> 
             } else if let Some((models_url, _)) = crate::providers::resolve_provider_models_url(&p, host_card) {
                 probe_get(&client, &models_url).await
             } else {
-                (false, 400, "Model name is empty / نام مدل مشخص نشده است".to_string())
+                (false, 400, "Model name is empty".to_string())
             }
         } else {
             (false, 0u16, "unknown provider".to_string())
@@ -549,7 +551,7 @@ pub async fn provider_test(Json(req): Json<TestReq>) -> Json<serde_json::Value> 
                 (false, 400, "Host URL is empty".to_string())
             }
         } else {
-            (false, 400, "Model name is empty / نام مدل مشخص نشده است".to_string())
+            (false, 400, "Model name is empty".to_string())
         }
     } else {
         (false, 0u16, "unknown provider".to_string())
@@ -756,7 +758,7 @@ pub async fn test_connection(Form(settings): Form<Settings>) -> Html<String> {
         .post(endpoint)
         .header("Authorization", format!("Bearer {}", settings.qwen_api_key.trim()))
         .header("Content-Type", "application/json")
-        .header("HTTP-Referer", "https://decia-agent.app")
+        .header("HTTP-Referer", "https://github.com/janlou/Decia")
         .header("X-OpenRouter-Title", "Decia")
         .header("X-Title", "Decia")
         .json(&body)

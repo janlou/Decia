@@ -163,7 +163,7 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
                     ]
                 }],
                 "temperature": 0.2,
-                "max_tokens": 1024
+                "max_tokens": settings.response_max_tokens()
             });
             crate::model_caps::sanitize_payload_for_model(&pid, &model, &mut body);
             let client = crate::storage::create_http_client();
@@ -180,14 +180,28 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
             match tokio::time::timeout(std::time::Duration::from_secs(45), req.json(&body).send()).await {
                 Ok(Ok(r)) if r.status().is_success() => {
                     let v = r.json::<serde_json::Value>().await.unwrap_or_default();
-                    let reply = v
-                        .pointer("/choices/0/message/content")
-                        .and_then(|c| c.as_str())
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
+                    let content_val = v.pointer("/choices/0/message/content");
+                    let reply = if let Some(s) = content_val.and_then(|c| c.as_str()) {
+                        s.trim().to_string()
+                    } else if let Some(arr) = content_val.and_then(|c| c.as_array()) {
+                        arr.iter()
+                            .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                            .trim()
+                            .to_string()
+                    } else {
+                        String::new()
+                    };
                     if reply.is_empty() {
-                        Some(Ok(format!("Vision model returned empty response. URL: {}, Title: {}", st.url, st.title)))
+                        let finish_reason = v
+                            .pointer("/choices/0/finish_reason")
+                            .and_then(|f| f.as_str())
+                            .unwrap_or("unknown");
+                        Some(Ok(format!(
+                            "Vision model returned empty response (finish_reason: {}). URL: {}, Title: {}",
+                            finish_reason, st.url, st.title
+                        )))
                     } else {
                         Some(Ok(format!("Vision Debug Report ({}):\n{}", st.url, reply)))
                     }

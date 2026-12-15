@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 !include "FileFunc.nsh"
 
 Name "Decia"
-OutFile "..\target\Decia-Setup-0.1.2.exe"
+OutFile "..\target\Decia-Setup-0.1.3.exe"
 InstallDir "$LOCALAPPDATA\Decia"
 InstallDirRegKey HKCU "Software\Decia" "Install_Dir"
 
@@ -194,10 +194,10 @@ Section "$(SEC_CORE_NAME)" SecCore
   WriteUninstaller "$INSTDIR\uninstall.exe"
   
   WriteRegStr HKCU "Software\Decia" "Install_Dir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayName" "Decia 0.1.2"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayName" "Decia 0.1.3"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayIcon" '"$INSTDIR\icon.ico"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayVersion" "0.1.2"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "DisplayVersion" "0.1.3"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Decia" "Publisher" "github.com/janlou"
 SectionEnd
 
@@ -242,6 +242,7 @@ Section /o "un.$(UNSEC_DATA_NAME)" un_SecData
   Delete "$INSTDIR\decia-settings.json"
   Delete "$INSTDIR\cache_debug.log"
   RMDir /r "$INSTDIR\skills"
+  RMDir /r "$INSTDIR\mcps"
 SectionEnd
 
 Section "-un.Cleanup"

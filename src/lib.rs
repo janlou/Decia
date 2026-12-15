@@ -38,6 +38,8 @@ pub mod browser;
 pub mod i18n;
 pub mod native_tools;
 pub mod updater;
+pub mod exported_files;
+pub mod model3d;
 
 use platform::{BIND_ADDR, get_platform, open_data_dir};
 use security::security_headers_and_origin_guard;
@@ -124,6 +126,10 @@ pub fn create_router() -> Router {
         .route("/api/diff", get(diff_get_handler))
         .route("/api/diff/apply", post(diff_apply_handler))
         .route("/api/diff/reject", post(diff_reject_handler))
+        .route("/api/exported_file/raw", get(model3d::raw_exported_file_handler))
+        .route("/api/exported_file/mesh", get(model3d::model3d_mesh_handler))
+        .route("/api/project/resolve_file", get(platform::resolve_project_file_handler))
+        .route("/api/project/file_text", get(model3d::project_file_text_handler))
         .route("/api/sessions", get(sessions_list).post(sessions_create))
         .route("/api/sessions/fork", post(sessions_fork))
         .route("/api/sessions/update", post(sessions_update))

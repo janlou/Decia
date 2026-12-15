@@ -41,6 +41,16 @@ pub fn sanitize_project_name(name: &str) -> String {
 
 pub fn ensure_project_dir(name: &str) -> PathBuf {
     let safe = sanitize_project_name(name);
+    if safe != "global project" {
+        if let Some(cp) = crate::db::load_project_custom_path(&safe) {
+            let dir = PathBuf::from(&cp);
+            if !dir.exists() {
+                let _ = fs::create_dir_all(&dir);
+            }
+            ensure_project_memory(&dir, &safe);
+            return dir;
+        }
+    }
     let p_dir = projects_dir();
     let dir = p_dir.join(&safe);
     if !dir.exists() {
@@ -65,7 +75,133 @@ pub fn list_projects() -> Vec<String> {
             }
         }
     }
+    for (ext_name, ext_path) in crate::db::list_custom_project_paths() {
+        if ext_name != "global project" && !list.contains(&ext_name) {
+            let p = PathBuf::from(&ext_path);
+            if p.exists() && p.is_dir() && p.join("DECIA.md").exists() {
+                list.push(ext_name);
+            } else {
+                crate::db::save_project_custom_path(&ext_name, None);
+            }
+        }
+    }
     list
+}
+
+fn normalize_cmp_path(p: &std::path::Path) -> PathBuf {
+    let can = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = can.to_string_lossy().to_string();
+    let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    if cfg!(windows) {
+        PathBuf::from(clean.to_lowercase())
+    } else {
+        PathBuf::from(clean)
+    }
+}
+
+pub fn validate_external_project_dir(raw_path: &str) -> Result<PathBuf, String> {
+    let raw = raw_path.trim();
+    if raw.is_empty() {
+        return Err("Selected folder does not exist or is not a directory".to_string());
+    }
+    let p = PathBuf::from(raw);
+    if !p.exists() || !p.is_dir() {
+        return Err("Selected folder does not exist or is not a directory".to_string());
+    }
+    let norm = normalize_cmp_path(&p);
+    if norm.parent().is_none() {
+        return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+    }
+
+    let mut protected_trees: Vec<PathBuf> = vec![
+        normalize_cmp_path(&data_dir()),
+        normalize_cmp_path(&projects_dir()),
+    ];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            protected_trees.push(normalize_cmp_path(exe_dir));
+        }
+    }
+    for prot in &protected_trees {
+        if norm == *prot || norm.starts_with(prot) || prot.starts_with(&norm) {
+            return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+        }
+    }
+
+    if cfg!(windows) {
+        let mut sys_trees: Vec<PathBuf> = vec![];
+        for env_key in ["SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"] {
+            if let Ok(val) = std::env::var(env_key) {
+                if !val.trim().is_empty() {
+                    sys_trees.push(normalize_cmp_path(std::path::Path::new(val.trim())));
+                }
+            }
+        }
+        if let Ok(sys_drv) = std::env::var("SystemDrive") {
+            let drv = sys_drv.trim().trim_end_matches('\\');
+            for sub in ["Recovery", "System Volume Information", "$Recycle.Bin", "Boot", "PerfLogs", "Users"] {
+                let sp = PathBuf::from(format!("{}\\{}", drv, sub));
+                if sub == "Users" {
+                    if norm == normalize_cmp_path(&sp) {
+                        return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+                    }
+                } else {
+                    sys_trees.push(normalize_cmp_path(&sp));
+                }
+            }
+        }
+        if let Ok(prof) = std::env::var("USERPROFILE") {
+            let prof_p = normalize_cmp_path(std::path::Path::new(prof.trim()));
+            if norm == prof_p {
+                return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+            }
+            for sub in ["AppData", "AppData\\Local\\Microsoft", "AppData\\Roaming\\Microsoft"] {
+                let ap = PathBuf::from(prof.trim()).join(sub);
+                if sub == "AppData" {
+                    if norm == normalize_cmp_path(&ap) {
+                        return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+                    }
+                } else {
+                    sys_trees.push(normalize_cmp_path(&ap));
+                }
+            }
+        }
+        for st in &sys_trees {
+            if norm == *st || norm.starts_with(st) {
+                return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+            }
+        }
+    } else {
+        for bad in ["/bin", "/sbin", "/usr", "/etc", "/var", "/sys", "/proc", "/dev", "/boot", "/lib", "/lib64", "/System", "/Library", "/Applications"] {
+            let bp = PathBuf::from(bad);
+            if norm == bp || norm.starts_with(&bp) {
+                return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if norm == normalize_cmp_path(std::path::Path::new(home.trim())) {
+                return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+            }
+        }
+    }
+
+    if let Ok(meta) = fs::metadata(&p) {
+        if meta.permissions().readonly() {
+            return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+        }
+    }
+    let probe = p.join(format!(".decia_write_probe_{}", std::process::id()));
+    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = fs::remove_file(&probe);
+        }
+        Err(_) => {
+            return Err("This folder cannot be used as a project (system, read-only, or protected Decia directory).".to_string());
+        }
+    }
+
+    Ok(p)
 }
 
 pub fn session_project(session_id: &str) -> String {
@@ -93,14 +229,40 @@ pub fn session_project_path(session_id: &str) -> PathBuf {
 #[derive(Deserialize)]
 pub struct ProjectCreateReq {
     pub name: String,
+    #[serde(default)]
+    pub custom_path: Option<String>,
 }
 
 pub async fn projects_list_handler() -> axum::Json<serde_json::Value> {
     let list = list_projects();
+    let custom_map: std::collections::HashMap<String, String> = crate::db::list_custom_project_paths().into_iter().collect();
+    let force_sem_set: std::collections::HashSet<String> = crate::db::list_force_semantic_projects().into_iter().collect();
+    let root = projects_dir();
+    let mut meta_map = serde_json::Map::new();
+    for name in &list {
+        let custom_p = custom_map.get(name);
+        let is_ext = custom_p.is_some();
+        let proj_path = if let Some(cp) = custom_p {
+            PathBuf::from(cp)
+        } else {
+            root.join(name)
+        };
+        let force_sem = force_sem_set.contains(name) || is_force_semantic_for_dir(&proj_path);
+        meta_map.insert(
+            name.clone(),
+            serde_json::json!({
+                "external": is_ext,
+                "path": proj_path.to_string_lossy(),
+                "force_semantic": force_sem
+            }),
+        );
+    }
     axum::Json(serde_json::json!({
         "ok": true,
         "projects": list,
-        "default": "global project"
+        "default": "global project",
+        "projects_dir": root.to_string_lossy(),
+        "project_meta": meta_map
     }))
 }
 
@@ -112,14 +274,32 @@ pub async fn projects_create_handler(
         return axum::Json(serde_json::json!({
             "ok": true,
             "project": "global project",
-            "path": ensure_project_dir("global project").to_string_lossy()
+            "path": ensure_project_dir("global project").to_string_lossy(),
+            "external": false
+        }));
+    }
+    if let Some(cp) = q.custom_path.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Err(err_msg) = validate_external_project_dir(cp) {
+            return axum::Json(serde_json::json!({
+                "ok": false,
+                "error": err_msg
+            }));
+        }
+        crate::db::save_project_custom_path(&safe, Some(cp));
+        let dir = ensure_project_dir(&safe);
+        return axum::Json(serde_json::json!({
+            "ok": true,
+            "project": safe,
+            "path": dir.to_string_lossy(),
+            "external": true
         }));
     }
     let dir = ensure_project_dir(&safe);
     axum::Json(serde_json::json!({
         "ok": true,
         "project": safe,
-        "path": dir.to_string_lossy()
+        "path": dir.to_string_lossy(),
+        "external": false
     }))
 }
 
@@ -1017,7 +1197,7 @@ async fn run_dream_cycle_once() -> Result<(), String> {
     let body = serde_json::json!({
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 300,
+        "max_tokens": 8192,
         "temperature": 0.1
     });
     let (ok, _st, resp_text) = if let Ok(r) = client
