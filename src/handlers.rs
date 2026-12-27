@@ -13,17 +13,28 @@ const CLASSIC_TEMPLATE: &str = include_str!("ui/classic.html");
 const GLASS_TEMPLATE: &str = include_str!("ui/glass.html");
 const LIQUID_TEMPLATE: &str = include_str!("ui/liquid.html");
 
+/// Find a standalone marker line (`marker` followed by `\r\n` or `\n`) so inline
+/// prose mentions (e.g. "serves the <style> block") in header comments are never matched.
+fn find_marker_end(file: &str, marker: &str) -> usize {
+    let crlf = format!("{marker}\r\n");
+    let lf = format!("{marker}\n");
+    let pos_crlf = file.find(&crlf).map(|p| (p, crlf.len()));
+    let pos_lf = file.find(&lf).map(|p| (p, lf.len()));
+    let (pos, len) = match (pos_crlf, pos_lf) {
+        (Some(a), Some(b)) => if a.0 <= b.0 { a } else { b },
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => panic!("template marker `{marker}` not found"),
+    };
+    pos + len
+}
+
 /// Extract a named `<!-- @part:name --> ... <!-- /@part:name -->` section from a template file.
 /// Handles both LF (`\n`) and CRLF (`\r\n`) line endings safely.
 fn template_part<'a>(file: &'a str, name: &str) -> &'a str {
     let open = format!("<!-- @part:{name} -->");
     let close = format!("<!-- /@part:{name} -->");
-    let mut start = file.find(&open).unwrap_or_else(|| panic!("template part `{name}` not found")) + open.len();
-    if file[start..].starts_with("\r\n") {
-        start += 2;
-    } else if file[start..].starts_with('\n') {
-        start += 1;
-    }
+    let start = find_marker_end(file, &open);
     let end = file[start..].find(&close).unwrap_or_else(|| panic!("template part `{name}` not closed")) + start;
     &file[start..end]
 }
@@ -33,12 +44,7 @@ fn template_part<'a>(file: &'a str, name: &str) -> &'a str {
 /// Handles both LF (`\n`) and CRLF (`\r\n`) line endings safely.
 fn template_block<'a>(file: &'a str, open: &str, close: &str) -> &'a str {
     let needle = open.trim_end_matches(&['\r', '\n'][..]);
-    let mut start = file.find(needle).unwrap_or_else(|| panic!("template block `{needle}` not found")) + needle.len();
-    if file[start..].starts_with("\r\n") {
-        start += 2;
-    } else if file[start..].starts_with('\n') {
-        start += 1;
-    }
+    let start = find_marker_end(file, needle);
     let end = file[start..].find(close).unwrap_or_else(|| panic!("template block `{needle}` not closed")) + start;
     &file[start..end]
 }
