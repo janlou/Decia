@@ -14,36 +14,57 @@ const GLASS_TEMPLATE: &str = include_str!("ui/glass.html");
 const LIQUID_TEMPLATE: &str = include_str!("ui/liquid.html");
 
 /// Extract a named `<!-- @part:name --> ... <!-- /@part:name -->` section from a template file.
+/// Handles both LF (`\n`) and CRLF (`\r\n`) line endings safely.
 fn template_part<'a>(file: &'a str, name: &str) -> &'a str {
-    let open = format!("<!-- @part:{name} -->\n");
+    let open = format!("<!-- @part:{name} -->");
     let close = format!("<!-- /@part:{name} -->");
-    let start = file.find(&open).unwrap_or_else(|| panic!("template part `{name}` not found")) + open.len();
+    let mut start = file.find(&open).unwrap_or_else(|| panic!("template part `{name}` not found")) + open.len();
+    if file[start..].starts_with("\r\n") {
+        start += 2;
+    } else if file[start..].starts_with('\n') {
+        start += 1;
+    }
     let end = file[start..].find(&close).unwrap_or_else(|| panic!("template part `{name}` not closed")) + start;
     &file[start..end]
 }
 
 /// Extract the content between `open` and the next `close` in a template file
 /// (used to serve the `<style>` block as CSS and the `<script>` block as JS).
+/// Handles both LF (`\n`) and CRLF (`\r\n`) line endings safely.
 fn template_block<'a>(file: &'a str, open: &str, close: &str) -> &'a str {
-    let start = file.find(open).unwrap_or_else(|| panic!("template block `{open}` not found")) + open.len();
-    let end = file[start..].find(close).unwrap_or_else(|| panic!("template block `{open}` not closed")) + start;
+    let needle = open.trim_end_matches(&['\r', '\n'][..]);
+    let mut start = file.find(needle).unwrap_or_else(|| panic!("template block `{needle}` not found")) + needle.len();
+    if file[start..].starts_with("\r\n") {
+        start += 2;
+    } else if file[start..].starts_with('\n') {
+        start += 1;
+    }
+    let end = file[start..].find(close).unwrap_or_else(|| panic!("template block `{needle}` not closed")) + start;
     &file[start..end]
 }
 
 /// Assemble the UI page: base `ui.html` plus the template-specific fragments from
-/// `classic.html` / `glass.html` at the `<!-- @include template:part -->` markers.
+/// `classic.html` / `glass.html` / `liquid.html` at the `<!-- @include template:part -->` markers.
 fn assemble_ui_html() -> String {
     let mut html = UI_HTML_TEMPLATE.to_string();
     for (token, file, part) in [
-        ("<!-- @include glass:backdrop -->\n", GLASS_TEMPLATE, "backdrop"),
-        ("<!-- @include liquid:backdrop -->\n", LIQUID_TEMPLATE, "backdrop"),
-        ("<!-- @include glass:dock -->\n", GLASS_TEMPLATE, "dock"),
-        ("<!-- @include classic:empty -->\n", CLASSIC_TEMPLATE, "empty"),
-        ("<!-- @include glass:empty -->\n", GLASS_TEMPLATE, "empty"),
-        ("<!-- @include liquid:empty -->\n", LIQUID_TEMPLATE, "empty"),
+        ("<!-- @include glass:backdrop -->", GLASS_TEMPLATE, "backdrop"),
+        ("<!-- @include liquid:backdrop -->", LIQUID_TEMPLATE, "backdrop"),
+        ("<!-- @include glass:dock -->", GLASS_TEMPLATE, "dock"),
+        ("<!-- @include classic:empty -->", CLASSIC_TEMPLATE, "empty"),
+        ("<!-- @include glass:empty -->", GLASS_TEMPLATE, "empty"),
+        ("<!-- @include liquid:empty -->", LIQUID_TEMPLATE, "empty"),
     ] {
         let content = template_part(file, part);
-        html = html.replacen(token, content, 1);
+        let crlf_tok = format!("{token}\r\n");
+        let lf_tok = format!("{token}\n");
+        if html.contains(&crlf_tok) {
+            html = html.replacen(&crlf_tok, content, 1);
+        } else if html.contains(&lf_tok) {
+            html = html.replacen(&lf_tok, content, 1);
+        } else {
+            html = html.replacen(token, content, 1);
+        }
     }
     html
 }

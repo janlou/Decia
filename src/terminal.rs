@@ -1182,7 +1182,7 @@ where
             if clean_out.is_empty() {
                 return Ok(format!("Command executed successfully (exit code 0 via {}): '{}'", shell.label(), cmd_trimmed));
             } else {
-                return Ok(clean_out.to_string());
+                return Ok(compact_terminal_output_for_llm(clean_out));
             }
         } else {
             // Check if fallback shell should be attempted:
@@ -1225,19 +1225,96 @@ where
                     if is_store_stub && !p_out.trim().is_empty() {
                         return Err(format!(
                             "Command failed via {} with exit code {}:\n{}",
-                            p_shell.label(), p_code, p_out.trim()
+                            p_shell.label(), p_code, compact_terminal_output_for_llm(p_out.trim())
                         ));
                     }
                     return Err(format!(
                         "Command failed via {} with exit code {}:\n{}\n[Fallback via {} error (exit code {})]:\n{}",
-                        p_shell.label(), p_code, p_out.trim(), shell.label(), final_code, out_str.trim()
+                        p_shell.label(), p_code, compact_terminal_output_for_llm(p_out.trim()), shell.label(), final_code, compact_terminal_output_for_llm(out_str.trim())
                     ));
                 } else {
-                    return Err(format!("Command failed via {} with exit code {}:\n{}", shell.label(), final_code, out_str));
+                    return Err(format!("Command failed via {} with exit code {}:\n{}", shell.label(), final_code, compact_terminal_output_for_llm(&out_str)));
                 }
             }
         }
     }
 
     Err("Command execution did not produce an exit status.".to_string())
+}
+
+/// Strip ANSI CSI escape sequences (e.g. colors) without regex dependencies.
+fn strip_ansi_codes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            i += 2;
+            while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// Clean terminal output returned to the LLM: strip ANSI escape codes and collapse
+/// runs of 3+ consecutive identical non-empty lines without dropping unique information.
+pub fn compact_terminal_output_for_llm(raw: &str) -> String {
+    let clean = strip_ansi_codes(raw);
+    let mut out: Vec<String> = Vec::new();
+    let mut prev: Option<&str> = None;
+    let mut run_len: usize = 0;
+
+    let flush_run = |out: &mut Vec<String>, line: &str, count: usize| {
+        if count >= 3 && !line.trim().is_empty() {
+            out.push(line.to_string());
+            out.push(format!("[... repeated {} more times]", count - 1));
+        } else {
+            for _ in 0..count {
+                out.push(line.to_string());
+            }
+        }
+    };
+
+    for line in clean.lines() {
+        if prev == Some(line) {
+            run_len += 1;
+        } else {
+            if let Some(p) = prev {
+                flush_run(&mut out, p, run_len);
+            }
+            prev = Some(line);
+            run_len = 1;
+        }
+    }
+    if let Some(p) = prev {
+        flush_run(&mut out, p, run_len);
+    }
+    out.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_ansi_escape_sequences() {
+        let input = "\x1b[1m\x1b[31merror[E0308]\x1b[0m: mismatched types";
+        assert_eq!(compact_terminal_output_for_llm(input), "error[E0308]: mismatched types");
+    }
+
+    #[test]
+    fn collapses_consecutive_duplicate_lines() {
+        let input = "ok\nwarn line\nwarn line\nwarn line\nwarn line\ndone";
+        let expected = "ok\nwarn line\n[... repeated 3 more times]\ndone";
+        assert_eq!(compact_terminal_output_for_llm(input), expected);
+    }
 }

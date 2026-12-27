@@ -56,6 +56,16 @@
     window.redirected = false;
     const startTime = performance.now();
     const MIN_SPLASH_TIME = 1000; // ms
+    const MAX_WAIT_TIME = 15000; // ms
+
+    function showErrorPage() {
+      if (window.redirected) return;
+      window.redirected = true;
+      document.body.style.opacity = '0';
+      setTimeout(() => {
+        window.location.replace('error.html');
+      }, 160);
+    }
 
     function redirectToApp() {
       if (window.redirected) return;
@@ -66,20 +76,44 @@
       }, 160);
     }
 
+    function verifyRootAndRedirect() {
+      if (window.redirected) return;
+      fetch('http://127.0.0.1:8787?desktop=1', { cache: 'no-store' })
+        .then(res => {
+          if (res.ok) {
+            return res.text().then(body => {
+              if (body && body.length > 100) {
+                redirectToApp();
+              } else {
+                showErrorPage();
+              }
+            });
+          }
+          showErrorPage();
+        })
+        .catch(() => {
+          showErrorPage();
+        });
+    }
+
     function checkServer() {
       if (window.redirected) return;
+      if (performance.now() - startTime > MAX_WAIT_TIME) {
+        showErrorPage();
+        return;
+      }
       fetch('http://127.0.0.1:8787/api/platform', { cache: 'no-store' })
         .then(res => {
           if (res.ok) {
             const elapsed = performance.now() - startTime;
             const remaining = Math.max(0, MIN_SPLASH_TIME - elapsed);
-            setTimeout(redirectToApp, remaining);
+            setTimeout(verifyRootAndRedirect, remaining);
           } else {
-            setTimeout(checkServer, 100);
+            setTimeout(checkServer, 120);
           }
         })
         .catch(() => {
-          setTimeout(checkServer, 100);
+          setTimeout(checkServer, 120);
         });
     }
 

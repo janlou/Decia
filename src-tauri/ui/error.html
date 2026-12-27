@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Decia</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      background-color: #060b14 !important;
+      color: #f0f2f8;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+    }
+    .error-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 40px 28px;
+      max-width: 720px;
+      width: 100%;
+    }
+    .vector-logo {
+      width: 76px;
+      height: 76px;
+      object-fit: contain;
+      margin-bottom: 28px;
+      opacity: 0.78;
+      pointer-events: none;
+    }
+    .error-title {
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: #f0f2f8;
+      margin-bottom: 24px;
+      letter-spacing: -0.01em;
+    }
+    .error-links {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    .error-links a {
+      color: #eab308;
+      text-decoration: none;
+      transition: opacity 0.15s ease;
+    }
+    .error-links a:hover {
+      opacity: 0.82;
+      text-decoration: underline;
+    }
+    .error-links span.label {
+      color: #8b95a7;
+      margin-right: 6px;
+    }
+    .retry-btn {
+      margin-top: 32px;
+      padding: 10px 26px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f0f2f8;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .retry-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(234, 179, 8, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="error-container">
+    <img class="vector-logo" src="vector.png" alt="Decia">
+    <div class="error-title">
+      A problem occurred while connecting to the Decia server.<br>
+      Please contact support.
+    </div>
+    <div class="error-links">
+      <div><span class="label">GitHub:</span><a href="https://github.com/janlou/Decia" target="_blank" rel="noopener">https://github.com/janlou/Decia</a></div>
+      <div><span class="label">Telegram:</span><a href="https://t.me/DeciaAi" target="_blank" rel="noopener">https://t.me/DeciaAi</a></div>
+    </div>
+    <button type="button" class="retry-btn" onclick="location.replace('index.html')">Retry</button>
+  </div>
+</body>
+</html>
