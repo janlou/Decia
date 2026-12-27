@@ -59,12 +59,43 @@ pub fn classify_extension(mcp_id: &str, ext: &str) -> Option<&'static str> {
             | "ico" => Some("image"),
             _ => None,
         },
+        "decia-writer" => match e.as_str() {
+            "pdf" => Some("pdf"),
+            "docx" | "doc" | "odt" | "rtf" => Some("document"),
+            _ => None,
+        },
         _ => None,
     }
 }
 
 pub fn is_allowed_preview_ext(ext: &str) -> bool {
-    classify_extension("forma", ext).is_some() || classify_extension("decia-kroma", ext).is_some()
+    classify_extension("forma", ext).is_some()
+        || classify_extension("decia-kroma", ext).is_some()
+        || classify_extension("decia-writer", ext).is_some()
+}
+
+pub fn record_direct_export(session_id: &str, path: &Path, source_id: &str) {
+    if session_id.trim().is_empty() {
+        return;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let Some(kind) = classify_extension(source_id, &ext) else {
+        return;
+    };
+    let mut guard = temp_exports().lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .entry(session_id.to_string())
+        .or_default()
+        .push(ExportCandidate {
+            path: path.to_path_buf(),
+            ext,
+            kind: kind.to_string(),
+            mcp_id: source_id.to_string(),
+        });
 }
 
 pub fn clear_turn_candidates(session_id: &str) {

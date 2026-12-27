@@ -44,6 +44,8 @@ struct UpdaterRuntime {
     available_version: Option<String>,
     available_asset_name: Option<String>,
     available_download_url: Option<String>,
+    available_sha256_url: Option<String>,
+    available_sha256_hex: Option<String>,
     available_size_bytes: u64,
     available_notes: Option<String>,
     install_incomplete: bool,
@@ -57,6 +59,10 @@ static ENGINE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 fn runtime() -> &'static Mutex<UpdaterRuntime> {
     RUNTIME.get_or_init(|| Mutex::new(UpdaterRuntime::default()))
+}
+
+fn lock_runtime() -> std::sync::MutexGuard<'static, UpdaterRuntime> {
+    runtime().lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn control_notify() -> &'static Arc<Notify> {
@@ -154,7 +160,7 @@ pub fn current_status() -> UpdateStatus {
     let settings = crate::storage::read_settings();
     let auto_update_enabled = settings.auto_update_enabled.unwrap_or(false);
     let ready = pending_installer_ready();
-    let rt = runtime().lock().unwrap();
+    let rt = lock_runtime();
     let pct = if rt.total_bytes > 0 {
         ((rt.downloaded_bytes as f64 / rt.total_bytes as f64) * 100.0).min(100.0)
     } else {
@@ -206,7 +212,7 @@ pub fn startup_verify_and_schedule() {
             if shown_ver != current_version() {
                 let notes = crate::db::get_meta("update_pending_notes").unwrap_or_default();
                 {
-                    let mut rt = runtime().lock().unwrap();
+                    let mut rt = lock_runtime();
                     rt.pending_whats_new = Some(WhatsNewPayload {
                         version: current_version().to_string(),
                         notes: notes.trim().to_string(),
@@ -221,7 +227,7 @@ pub fn startup_verify_and_schedule() {
         } else if crate::db::get_meta("update_install_attempted").as_deref() == Some("1")
             && pending_installer_ready().is_some()
         {
-            let mut rt = runtime().lock().unwrap();
+            let mut rt = lock_runtime();
             rt.install_incomplete = true;
         }
     }
@@ -241,7 +247,7 @@ pub fn startup_verify_and_schedule() {
                     .and_then(|v| v.parse::<u64>().ok())
                     .unwrap_or(0);
                 let busy = {
-                    let rt = runtime().lock().unwrap();
+                    let rt = lock_runtime();
                     rt.checking || rt.downloading || rt.paused
                 };
                 if !busy && pending_installer_ready().is_none() && now.saturating_sub(last_check) >= AUTO_UPDATE_COOLDOWN_MS {
@@ -255,9 +261,96 @@ pub fn startup_verify_and_schedule() {
     });
 }
 
+fn find_checksum_url(assets: &[serde_json::Value], asset_name: &str) -> Option<String> {
+    let want_exact = format!("{}.sha256", asset_name).to_ascii_lowercase();
+    for a in assets {
+        let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
+        let url = a.get("browser_download_url").and_then(|u| u.as_str()).unwrap_or("");
+        if url.is_empty() {
+            continue;
+        }
+        let low = name.to_ascii_lowercase();
+        if low == want_exact {
+            return Some(url.to_string());
+        }
+    }
+    for a in assets {
+        let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
+        let url = a.get("browser_download_url").and_then(|u| u.as_str()).unwrap_or("");
+        if url.is_empty() {
+            continue;
+        }
+        let low = name.to_ascii_lowercase();
+        if low == "sha256sums.txt" || low == "sha256sums" {
+            return Some(url.to_string());
+        }
+    }
+    None
+}
+
+fn find_asset_digest_hex(assets: &[serde_json::Value], asset_name: &str) -> Option<String> {
+    for a in assets {
+        if a.get("name").and_then(|n| n.as_str()) == Some(asset_name) {
+            if let Some(d) = a.get("digest").and_then(|v| v.as_str()) {
+                let low = d.trim().to_ascii_lowercase();
+                if let Some(hex) = low.strip_prefix("sha256:") {
+                    if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                        return Some(hex.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_sha256_for_asset(text: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.to_ascii_lowercase();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        let hash = parts[0].to_ascii_lowercase();
+        if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        if parts.len() == 1 {
+            return Some(hash);
+        }
+        let file = parts[1].trim_start_matches('*').to_ascii_lowercase();
+        if file == target || file.ends_with(&format!("/{}", target)) || file.ends_with(&format!("\\{}", target)) {
+            return Some(hash);
+        }
+    }
+    None
+}
+
+fn compute_file_sha256_hex(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        ctx.update(&buf[..n]);
+    }
+    let digest = ctx.finish();
+    let mut out = String::with_capacity(64);
+    for b in digest.as_ref() {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{:02x}", b);
+    }
+    Ok(out)
+}
+
 async fn fetch_latest_release_info() -> Result<Option<String>, String> {
     {
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         rt.checking = true;
         rt.error = None;
     }
@@ -291,27 +384,33 @@ async fn fetch_latest_release_info() -> Result<Option<String>, String> {
 
             if !clean_ver.is_empty() && is_newer_version(&clean_ver, current_version()) {
                 if let Some((asset_name, dl_url, size)) = select_platform_asset(&assets) {
-                    let mut rt = runtime().lock().unwrap();
+                    let sha_url = find_checksum_url(&assets, &asset_name);
+                    let sha_hex = find_asset_digest_hex(&assets, &asset_name);
+                    let mut rt = lock_runtime();
                     rt.checking = false;
                     rt.available_version = Some(clean_ver.clone());
                     rt.available_asset_name = Some(asset_name);
                     rt.available_download_url = Some(dl_url);
+                    rt.available_sha256_url = sha_url;
+                    rt.available_sha256_hex = sha_hex;
                     rt.available_size_bytes = size;
                     rt.available_notes = Some(notes);
                     rt.error = None;
                     return Ok(Some(clean_ver));
                 } else {
-                    let mut rt = runtime().lock().unwrap();
+                    let mut rt = lock_runtime();
                     rt.checking = false;
                     rt.error = Some("No compatible installer found for this platform.".to_string());
                     return Err("No compatible installer found".to_string());
                 }
             } else {
-                let mut rt = runtime().lock().unwrap();
+                let mut rt = lock_runtime();
                 rt.checking = false;
                 rt.available_version = None;
                 rt.available_asset_name = None;
                 rt.available_download_url = None;
+                rt.available_sha256_url = None;
+                rt.available_sha256_hex = None;
                 rt.available_size_bytes = 0;
                 rt.available_notes = None;
                 rt.error = None;
@@ -319,7 +418,7 @@ async fn fetch_latest_release_info() -> Result<Option<String>, String> {
             }
         }
         Err(e) => {
-            let mut rt = runtime().lock().unwrap();
+            let mut rt = lock_runtime();
             rt.checking = false;
             rt.error = Some(e.clone());
             Err(e)
@@ -328,14 +427,16 @@ async fn fetch_latest_release_info() -> Result<Option<String>, String> {
 }
 
 fn start_download_task() {
-    let (ver, asset_name, dl_url, expected_size, notes) = {
-        let mut rt = runtime().lock().unwrap();
+    let (ver, asset_name, dl_url, sha_url, sha_hex, expected_size, notes) = {
+        let mut rt = lock_runtime();
         if rt.downloading {
             return;
         }
         let Some(ver) = rt.available_version.clone() else { return; };
         let Some(name) = rt.available_asset_name.clone() else { return; };
         let Some(url) = rt.available_download_url.clone() else { return; };
+        let sha_url = rt.available_sha256_url.clone();
+        let sha_hex = rt.available_sha256_hex.clone();
         let size = rt.available_size_bytes;
         let notes = rt.available_notes.clone().unwrap_or_default();
         rt.downloading = true;
@@ -343,7 +444,7 @@ fn start_download_task() {
         rt.cancel_requested = false;
         rt.total_bytes = size;
         rt.error = None;
-        (ver, name, url, size, notes)
+        (ver, name, url, sha_url, sha_hex, size, notes)
     };
 
     tokio::spawn(async move {
@@ -358,7 +459,7 @@ fn start_download_task() {
 
         loop {
             let (cancelled, paused) = {
-                let rt = runtime().lock().unwrap();
+                let rt = lock_runtime();
                 (rt.cancel_requested, rt.paused)
             };
             if cancelled {
@@ -372,7 +473,7 @@ fn start_download_task() {
 
             let existing = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
             {
-                let mut rt = runtime().lock().unwrap();
+                let mut rt = lock_runtime();
                 rt.downloaded_bytes = existing;
             }
 
@@ -384,13 +485,13 @@ fn start_download_task() {
             let resp = match req.send().await {
                 Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => r,
                 Ok(r) => {
-                    let mut rt = runtime().lock().unwrap();
+                    let mut rt = lock_runtime();
                     rt.downloading = false;
                     rt.error = Some(format!("HTTP {}", r.status().as_u16()));
                     return;
                 }
                 Err(e) => {
-                    let mut rt = runtime().lock().unwrap();
+                    let mut rt = lock_runtime();
                     rt.downloading = false;
                     rt.error = Some(e.to_string());
                     return;
@@ -407,7 +508,7 @@ fn start_download_task() {
                 expected_size
             };
             {
-                let mut rt = runtime().lock().unwrap();
+                let mut rt = lock_runtime();
                 if total > 0 {
                     rt.total_bytes = total;
                 }
@@ -422,7 +523,7 @@ fn start_download_task() {
             {
                 Ok(f) => f,
                 Err(e) => {
-                    let mut rt = runtime().lock().unwrap();
+                    let mut rt = lock_runtime();
                     rt.downloading = false;
                     rt.error = Some(e.to_string());
                     return;
@@ -435,7 +536,7 @@ fn start_download_task() {
 
             loop {
                 {
-                    let rt = runtime().lock().unwrap();
+                    let rt = lock_runtime();
                     if rt.cancel_requested || rt.paused {
                         interrupted = true;
                         break;
@@ -444,18 +545,18 @@ fn start_download_task() {
                 match stream.chunk().await {
                     Ok(Some(chunk)) => {
                         if let Err(e) = file.write_all(&chunk) {
-                            let mut rt = runtime().lock().unwrap();
+                            let mut rt = lock_runtime();
                             rt.downloading = false;
                             rt.error = Some(e.to_string());
                             return;
                         }
                         downloaded += chunk.len() as u64;
-                        let mut rt = runtime().lock().unwrap();
+                        let mut rt = lock_runtime();
                         rt.downloaded_bytes = downloaded;
                     }
                     Ok(None) => break,
                     Err(e) => {
-                        let mut rt = runtime().lock().unwrap();
+                        let mut rt = lock_runtime();
                         rt.downloading = false;
                         rt.error = Some(e.to_string());
                         return;
@@ -468,11 +569,51 @@ fn start_download_task() {
             }
 
             drop(file);
+
+            // Verify SHA-256 checksum before accepting the downloaded installer.
+            let mut expected_sha = sha_hex.clone();
+            if expected_sha.is_none() {
+                if let Some(ref s_url) = sha_url {
+                    if let Ok(r) = client.get(s_url).send().await {
+                        if r.status().is_success() {
+                            if let Ok(txt) = r.text().await {
+                                expected_sha = parse_sha256_for_asset(&txt, &asset_name);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(ref expected) = expected_sha {
+                match compute_file_sha256_hex(&part) {
+                    Ok(actual) if actual.eq_ignore_ascii_case(expected) => {}
+                    Ok(actual) => {
+                        let _ = fs::remove_file(&part);
+                        let mut rt = lock_runtime();
+                        rt.downloading = false;
+                        rt.downloaded_bytes = 0;
+                        rt.error = Some(format!(
+                            "Update integrity check failed (SHA-256 mismatch: expected {}, got {}).",
+                            &expected[..8.min(expected.len())],
+                            &actual[..8.min(actual.len())]
+                        ));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = fs::remove_file(&part);
+                        let mut rt = lock_runtime();
+                        rt.downloading = false;
+                        rt.downloaded_bytes = 0;
+                        rt.error = Some(format!("Failed to verify update checksum: {}", e));
+                        return;
+                    }
+                }
+            }
+
             if dest.exists() {
                 let _ = fs::remove_file(&dest);
             }
             if let Err(e) = fs::rename(&part, &dest) {
-                let mut rt = runtime().lock().unwrap();
+                let mut rt = lock_runtime();
                 rt.downloading = false;
                 rt.error = Some(e.to_string());
                 return;
@@ -481,9 +622,14 @@ fn start_download_task() {
             crate::db::set_meta("update_pending_version", &ver);
             crate::db::set_meta("update_pending_path", &dest.to_string_lossy());
             crate::db::set_meta("update_pending_notes", &notes);
+            if let Some(ref expected) = expected_sha {
+                crate::db::set_meta("update_pending_sha256", expected);
+            } else {
+                crate::db::delete_meta("update_pending_sha256");
+            }
             crate::db::delete_meta("update_install_attempted");
 
-            let mut rt = runtime().lock().unwrap();
+            let mut rt = lock_runtime();
             rt.downloading = false;
             rt.paused = false;
             rt.install_incomplete = false;
@@ -491,7 +637,7 @@ fn start_download_task() {
             return;
         }
 
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         rt.downloading = false;
         rt.paused = false;
         rt.cancel_requested = false;
@@ -530,7 +676,7 @@ pub async fn update_download_start_handler() -> Json<UpdateStatus> {
 
 pub async fn update_download_pause_handler() -> Json<UpdateStatus> {
     {
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         if rt.downloading {
             rt.paused = true;
         }
@@ -542,7 +688,7 @@ pub async fn update_download_pause_handler() -> Json<UpdateStatus> {
 
 pub async fn update_download_resume_handler() -> Json<UpdateStatus> {
     let need_restart = {
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         if rt.downloading {
             rt.paused = false;
             false
@@ -560,7 +706,7 @@ pub async fn update_download_resume_handler() -> Json<UpdateStatus> {
 
 pub async fn update_download_cancel_handler() -> Json<UpdateStatus> {
     let asset = {
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         rt.cancel_requested = true;
         rt.paused = false;
         rt.downloading = false;
@@ -580,7 +726,7 @@ pub async fn update_download_cancel_handler() -> Json<UpdateStatus> {
 
 pub async fn update_whats_new_ack_handler() -> Json<serde_json::Value> {
     {
-        let mut rt = runtime().lock().unwrap();
+        let mut rt = lock_runtime();
         rt.pending_whats_new = None;
     }
     Json(serde_json::json!({ "ok": true }))
@@ -623,6 +769,20 @@ pub async fn update_restart_handler() -> Json<serde_json::Value> {
             "error": "No downloaded installer found."
         }));
     };
+    if let Some(expected) = crate::db::get_meta("update_pending_sha256").filter(|s| !s.trim().is_empty()) {
+        match compute_file_sha256_hex(&path) {
+            Ok(actual) if actual.eq_ignore_ascii_case(expected.trim()) => {}
+            _ => {
+                let _ = fs::remove_file(&path);
+                crate::db::delete_meta("update_pending_path");
+                crate::db::delete_meta("update_pending_sha256");
+                return Json(serde_json::json!({
+                    "ok": false,
+                    "error": "Installer checksum verification failed. Please re-download the update."
+                }));
+            }
+        }
+    }
     crate::db::set_meta("update_install_attempted", "1");
     if let Err(e) = launch_installer_detached(&path) {
         crate::db::delete_meta("update_install_attempted");

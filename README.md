@@ -20,14 +20,18 @@
 
 ## What Makes Decia Different
 
-- **Non-Interruptive Mid-Task Message Editing** — No matter what stage the agent is currently in while executing your request, if you see things progressing well but realize you missed a detail, you can edit your sent message mid-run without interrupting or restarting the active work.
-- **Dual-Model Decision Orchestration** — Strategically delegates routing, planning, risk checks, and verification to fast Decision/Classification models instead of burning expensive main LLM tokens, delivering noticeably faster project execution.
-- **Continuous Context & Token Cost Optimization** — Automatic pre-overflow history compaction, smart head+tail tool output trimming, and isolated sub-agent memory keep context lean and prevent runaway token bills.
+- **Non-Interruptive Mid-Task Message Editing & Live Tips** — Edit your sent message mid-run or send a quick tip while the agent is working without restarting active work.
+- **Dual-Model Decision & Advisor Orchestration** — Delegates routing, planning, risk checks, and verification to fast Decision/Classification models and optionally consults a stronger **Advisor** model for upfront roadmaps and mid-task guidance.
+- **Sequential `batch` Pipeline & Token Optimization** — Execute ordered multi-tool sequences (`edit`/`write`/`run`/`read`) in a single round-trip with stop-on-first-error, automatic pre-overflow compaction, head+tail trimming, and isolated sub-agent memory.
+- **Voice Assistant (Local & Online Audio)** — Built-in wake-word/push-to-talk Voice Assistant supporting local Whisper models, online **Transcription** models, and optional **Speech (TTS)** reply playback with adjustable speed (`1x–3x`), caching, and live word highlighting.
+- **DAP (Decia AutoPilot)** — Low-token OS screen observer and mouse/keyboard autopilot via accessibility trees (no vision model required), plus headless OS file/clipboard/app tools.
+- **Decia Writer (`.docx` & PDF)** — Headless Word document & HTML engine with full RTL/Persian + Kashida justification support, low-token range reading/editing, optional `pdf=true` export (LibreOffice / Word COM / headless browser), and inline PDF preview.
+- **Project Memory (`DECIA.md`), `remember` & Dreaming** — Save lasting preferences/rules on the fly with `remember`, refined automatically in the background by **Dreaming**.
 - **Local Semantic Codebase Search** — Built-in local embedding inference paired with SQLite FTS5 indexing pinpoints exact symbols and files in large codebases without wasting tokens reading entire repositories.
 - **Free-Tier Rate-Limit & Connection Resilience** — Automatically adapts output budgets on tight TPM limits, pauses cleanly with a per-session `Limit reached` banner (`60s` / `90s` auto-retry countdown), and lets you switch providers/models mid-task and resume from the exact checkpoint without losing progress.
-- **Live-Supervised Browser Automation** — Run automated web workflows inside an integrated browser pane where you can watch every action in real time and step in whenever needed.
-- **Ergonomic Compose & Touch-Style Chat Scrolling** — Purpose-built compose editor with per-attachment reference labels (`Add reference`) and smooth phone-like grab-and-drag scrolling across long conversations.
-- **OS-Level Sandbox & Multi-Platform Native Core** — Compiled Rust core (`opt-level = "s"`, `lto = "thin"`, `strip = true`) with Windows Job Object containment, environment secret scrubbing, and **Reduced Motion** support so it stays snappy on older or low-spec machines.
+- **Native Integrated Browser** — Live embedded browser pane with smooth navigation, back/forward controls, and low-token text/element extraction for agent browsing.
+- **Three UI Templates & Rich Message Tools** — Choose between **Classic**, **Glass**, and **Liquid** templates (Dark & Light), with copy, TTS playback, bookmarks, minimap markers, and in-chat search.
+- **OS-Level Sandbox & Multi-Platform Native Core** — Compiled Rust core (`opt-level = "s"`, `lto = "thin"`, `strip = true`) with strict read/write permission scoping, DB-stored encryption key (`ChaCha20-Poly1305`), Windows Job Object containment, and **Reduced Motion** support.
 
 ---
 
@@ -49,8 +53,9 @@ Decia's Rust + Tauri v2 architecture keeps memory and CPU footprint low. Enablin
 
 ## Architecture
 
-- `src/` — Rust backend core (Axum HTTP/NDJSON server, SQLite storage, OS sandbox, agent loop, decision engine, local embeddings, and embedded Vanilla JS/CSS UI)
+- `src/` — Rust backend core (Axum HTTP/NDJSON server, SQLite storage, OS sandbox, agent loop, decision/advisor engine, `builtins/` for DAP, Decia Writer & Decia UI Kit, local embeddings, voice/audio, and embedded Vanilla JS/CSS UI)
 - `src-tauri/` — Desktop shell (native WebView2 / WKWebView / WebKitGTK, tray & multi-OS bundling)
+- `vendor/whisper-rs-sys/` — Patched local build of `whisper.cpp` bindings required for offline voice transcription
 - `installer/` & `installer_nsis/` — Desktop installer packaging
 - `assets/` — Application icons and vector assets
 
@@ -63,7 +68,7 @@ Decia's Rust + Tauri v2 architecture keeps memory and CPU footprint low. Enablin
 - **Desktop Bundler CLI:** `cargo install tauri-cli --version "^2"`
 - **Linux only (Debian/Ubuntu):**
   ```bash
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
   ```
 
 ### Test & Build

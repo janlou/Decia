@@ -95,14 +95,30 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
                 .replace("https: //", "https://");
             let u = clean_u.trim();
             Some(match crate::browser::browser_navigate(u).await {
-                Ok(st) => Ok(format!("Page: {}\nURL: {}\nInteractive Elements:\n{}", st.title, st.url, st.interactive.join("\n"))),
+                Ok(st) => {
+                    let vis = crate::browser::browser_get_visible_text(3000).await;
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    let els = st.interactive.iter().take(25).cloned().collect::<Vec<_>>().join("\n");
+                    Ok(format!(
+                        "Page: {}\nURL: {}\nScroll: {}% (top={}, bottom={})\nElements:\n{}{}",
+                        st.title, st.url, st.scroll_percent, st.at_top, st.at_bottom, els, vis_block
+                    ))
+                }
                 Err(e) => Err(e),
             })
         }
         "browser_click" => {
             let idx = args.get(0).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
             Some(match crate::browser::browser_click(idx).await {
-                Ok(st) => Ok(format!("Clicked [{}]\nPage: {}\nURL: {}\nUpdated Interactive Elements:\n{}", idx, st.title, st.url, st.interactive.join("\n"))),
+                Ok(st) => {
+                    let vis = crate::browser::browser_get_visible_text(2600).await;
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    let els = st.interactive.iter().take(22).cloned().collect::<Vec<_>>().join("\n");
+                    Ok(format!(
+                        "Clicked [{}]\nURL: {}\nScroll: {}% (top={}, bottom={})\nElements:\n{}{}",
+                        idx, st.url, st.scroll_percent, st.at_top, st.at_bottom, els, vis_block
+                    ))
+                }
                 Err(e) => Err(e),
             })
         }
@@ -111,21 +127,45 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
             let txt = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let press_enter = args.get(2).map(|s| s == "true" || s == "1").unwrap_or(true);
             Some(match crate::browser::browser_type(idx, txt, press_enter).await {
-                Ok(st) => Ok(format!("Typed into [{}]\nPage: {}\nURL: {}\nUpdated Interactive Elements:\n{}", idx, st.title, st.url, st.interactive.join("\n"))),
+                Ok(st) => {
+                    let vis = crate::browser::browser_get_visible_text(1800).await;
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    let els = st.interactive.iter().take(22).cloned().collect::<Vec<_>>().join("\n");
+                    Ok(format!(
+                        "Typed [{}]\nURL: {}\nScroll: {}% (top={}, bottom={})\nElements:\n{}{}",
+                        idx, st.url, st.scroll_percent, st.at_top, st.at_bottom, els, vis_block
+                    ))
+                }
                 Err(e) => Err(e),
             })
         }
         "browser_scroll" => {
             let dir = args.get(0).map(|s| s.as_str()).unwrap_or("down");
             Some(match crate::browser::browser_scroll(dir).await {
-                Ok(st) => Ok(format!("Scrolled {}\nUpdated Interactive Elements:\n{}", dir, st.interactive.join("\n"))),
+                Ok(st) => {
+                    let vis = crate::browser::browser_get_visible_text(2600).await;
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    let els = st.interactive.iter().take(20).cloned().collect::<Vec<_>>().join("\n");
+                    Ok(format!(
+                        "Scrolled {}\nScroll: {}% (top={}, bottom={})\nElements:\n{}{}",
+                        dir, st.scroll_percent, st.at_top, st.at_bottom, els, vis_block
+                    ))
+                }
                 Err(e) => Err(e),
             })
         }
         "browser_scroll_to" => {
             let idx = args.get(0).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
             Some(match crate::browser::browser_scroll_to(idx).await {
-                Ok(st) => Ok(format!("Scrolled to [{}]\nPage: {}\nURL: {}\nUpdated Interactive Elements:\n{}", idx, st.title, st.url, st.interactive.join("\n"))),
+                Ok(st) => {
+                    let vis = crate::browser::browser_get_visible_text(1800).await;
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    let els = st.interactive.iter().take(20).cloned().collect::<Vec<_>>().join("\n");
+                    Ok(format!(
+                        "Scrolled to [{}]\nScroll: {}% (top={}, bottom={})\nElements:\n{}{}",
+                        idx, st.scroll_percent, st.at_top, st.at_bottom, els, vis_block
+                    ))
+                }
                 Err(e) => Err(e),
             })
         }
@@ -144,8 +184,16 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
                 .filter(|s| !s.is_empty() && *s != "EMPTY_CONTENT")
                 .unwrap_or("Inspect this screenshot visually: check layout, alignment, overlapping elements, broken UI, error banners, and readability.");
             let st = crate::browser::get_browser_state().await;
-            if st.screenshot.trim().is_empty() {
-                return Some(Err("No browser screenshot available yet. Call browser_navigate first.".to_string()));
+            let child_st = crate::platform::get_child_browser_state();
+            if st.screenshot.trim().is_empty() && !(child_st.supported && child_st.active) {
+                return Some(Err("No active page. Call browser_navigate first.".to_string()));
+            }
+            if st.screenshot.trim().is_empty() && child_st.supported && child_st.active {
+                let vis = crate::browser::browser_get_visible_text(2500).await;
+                return Some(Ok(format!(
+                    "Vision unavailable; rendered DOM:\nURL: {}\nText:\n{}",
+                    child_st.url, vis
+                )));
             }
             let Some((pid, url, auth, model)) = crate::providers::find_active_llm(&settings) else {
                 return Some(Ok(format!(
@@ -177,7 +225,7 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
                     .header("X-OpenRouter-Title", "Decia")
                     .header("X-Title", "Decia");
             }
-            match tokio::time::timeout(std::time::Duration::from_secs(45), req.json(&body).send()).await {
+            match tokio::time::timeout(std::time::Duration::from_secs(20), req.json(&body).send()).await {
                 Ok(Ok(r)) if r.status().is_success() => {
                     let v = r.json::<serde_json::Value>().await.unwrap_or_default();
                     let content_val = v.pointer("/choices/0/message/content");
@@ -206,10 +254,15 @@ pub async fn dispatch_browser_tool(exec_name: &str, args: &[String]) -> Option<R
                         Some(Ok(format!("Vision Debug Report ({}):\n{}", st.url, reply)))
                     }
                 }
-                _ => Some(Ok(format!(
-                    "Active model '{}' does not support Vision or request failed. Fallback DOM summary:\nURL: {}\nTitle: {}\nError: {:?}\nElements: {}",
-                    model, st.url, st.title, st.error, st.interactive.len()
-                ))),
+                _ => {
+                    let vis = crate::browser::browser_get_visible_text(2500).await;
+                    let els = st.interactive.iter().take(20).cloned().collect::<Vec<_>>().join("\n");
+                    let vis_block = if vis.is_empty() { String::new() } else { format!("\nText:\n{}", vis) };
+                    Some(Ok(format!(
+                        "Vision unavailable; rendered DOM:\nURL: {}\nElements:\n{}{}",
+                        st.url, els, vis_block
+                    )))
+                }
             }
         }
         _ => None,

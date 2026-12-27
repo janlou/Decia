@@ -792,6 +792,26 @@ pub fn trigger_show_window_callback() {
     }
 }
 
+type WorkingStateCallback = std::sync::Arc<dyn Fn(bool) + Send + Sync + 'static>;
+static WORKING_STATE_CALLBACK: std::sync::RwLock<Option<WorkingStateCallback>> = std::sync::RwLock::new(None);
+
+/// Registers a callback fired whenever the app-wide "any session is working"
+/// state flips: `true` when the first run starts, `false` when the last
+/// working session finishes (or is cancelled). The desktop shell uses this to
+/// drive the OS taskbar / dock progress indicator.
+pub fn set_working_state_callback<F: Fn(bool) + Send + Sync + 'static>(f: F) {
+    if let Ok(mut lock) = WORKING_STATE_CALLBACK.write() {
+        *lock = Some(std::sync::Arc::new(f));
+    }
+}
+
+pub fn trigger_working_state_callback(working: bool) {
+    let cb = WORKING_STATE_CALLBACK.read().ok().and_then(|lock| lock.clone());
+    if let Some(cb) = cb {
+        cb(working);
+    }
+}
+
 #[cfg(windows)]
 pub fn focus_existing_app_window() {
     trigger_show_window_callback();
@@ -1163,6 +1183,7 @@ pub fn show_native_notification(title: &str, body: &str, sound: bool) {
             }
 
             const NIM_ADD: u32 = 0x00000000;
+            const NIM_MODIFY: u32 = 0x00000001;
             const NIM_DELETE: u32 = 0x00000002;
             const NIM_SETVERSION: u32 = 0x00000004;
             const NOTIFYICON_VERSION_4: u32 = 4;
@@ -1175,11 +1196,17 @@ pub fn show_native_notification(title: &str, body: &str, sound: bool) {
             const NIIF_LARGE_ICON: u32 = 0x00000020;
             const WM_TRAY_CALLBACK: u32 = 0x8000 + 101;
 
+            static NOTIF_UID_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1001);
+            let uid = {
+                let n = NOTIF_UID_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                1001 + (n % 500)
+            };
+
             let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
             nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
             nid.hWnd = hwnd;
-            nid.uID = 1001;
-            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO;
+            nid.uID = uid;
+            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY_CALLBACK;
             nid.hIcon = h_icon;
             nid.hBalloonIcon = if h_balloon_icon != 0 { h_balloon_icon } else { h_icon };
@@ -1206,11 +1233,13 @@ pub fn show_native_notification(title: &str, body: &str, sound: bool) {
             }
             nid.dwInfoFlags = dw_flags;
 
-            // Remove any stale notification icon first, then cleanly show toast
-            shell_notify(NIM_DELETE, &nid);
+            // Add tray icon WITHOUT NIF_INFO first, set VERSION_4 so click events arrive properly,
+            // then trigger exactly ONE balloon via NIM_MODIFY (fixes duplicate toast + dead first click on Win10/11).
             shell_notify(NIM_ADD, &nid);
             nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
             shell_notify(NIM_SETVERSION, &nid);
+            nid.uFlags = NIF_INFO;
+            shell_notify(NIM_MODIFY, &nid);
 
             std::thread::sleep(std::time::Duration::from_secs(6));
             shell_notify(NIM_DELETE, &nid);
@@ -1254,6 +1283,56 @@ pub fn show_native_notification(title: &str, body: &str, sound: bool) {
             .args(&["-e", &script])
             .status();
     });
+}
+
+static PENDING_FOCUS_SESSION: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+
+pub fn set_pending_focus_session(sid: Option<String>) {
+    let lock = PENDING_FOCUS_SESSION.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut g) = lock.lock() {
+        *g = sid;
+    }
+}
+
+pub fn take_pending_focus_session() -> Option<String> {
+    let lock = PENDING_FOCUS_SESSION.get_or_init(|| std::sync::Mutex::new(None));
+    lock.lock().ok().and_then(|mut g| g.take())
+}
+
+pub fn is_app_window_focused() -> bool {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetForegroundWindow() -> isize;
+            fn GetWindowThreadProcessId(hwnd: isize, lpdw_process_id: *mut u32) -> u32;
+            fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
+            fn IsIconic(hwnd: isize) -> i32;
+        }
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg == 0 || IsIconic(fg) != 0 {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut pid);
+            if pid != std::process::id() {
+                return false;
+            }
+            let mut buf = [0u16; 128];
+            let len = GetWindowTextW(fg, buf.as_mut_ptr(), buf.len() as i32);
+            if len > 0 {
+                let title = String::from_utf16_lossy(&buf[..len as usize]);
+                if title.starts_with("Decia DAP") || title == "Decia Voice" {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -1425,6 +1504,8 @@ unsafe extern "system" fn decia_subclass_proc(
         if event == NIN_BALLOONUSERCLICK || event == 0x0202 || event == 0x0203 {
             trigger_show_window_callback();
             focus_existing_app_window();
+            // Leave pending_focus_session intact so the main window reads it via
+            // GET /api/window/pending_focus immediately on window.focus!
             delete_notification_tray_icon(hwnd);
             return 0;
         }
@@ -1657,6 +1738,52 @@ pub fn apply_native_window_decorations(hwnd: isize, theme: &str) {
 
 #[cfg(not(windows))]
 pub fn apply_native_window_decorations(_hwnd: isize, _theme: &str) {}
+
+#[cfg(windows)]
+#[allow(non_snake_case)]
+pub fn apply_transparent_overlay_style(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    type HMODULE = isize;
+    type HWND = isize;
+    type HRESULT = i32;
+    type DwmSetWindowAttributeFn = unsafe extern "system" fn(
+        hwnd: HWND,
+        dw_attribute: u32,
+        pv_attribute: *const std::ffi::c_void,
+        cb_attribute: u32,
+    ) -> HRESULT;
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> HMODULE;
+        fn GetProcAddress(h_module: HMODULE, lp_proc_name: *const u8) -> *const std::ffi::c_void;
+        fn GetWindowLongPtrW(hWnd: HWND, nIndex: i32) -> isize;
+        fn SetWindowLongPtrW(hWnd: HWND, nIndex: i32, dwNewLong: isize) -> isize;
+    }
+    unsafe {
+        // GWL_EXSTYLE = -20; WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_APPWINDOW = 0x00040000
+        let ex = GetWindowLongPtrW(hwnd, -20);
+        let new_ex = (ex & !(0x0004_0000isize)) | 0x0000_0080isize | 0x0800_0000isize;
+        SetWindowLongPtrW(hwnd, -20, new_ex);
+
+        let dwm = LoadLibraryA(b"dwmapi.dll\0".as_ptr());
+        if dwm != 0 {
+            let ptr = GetProcAddress(dwm, b"DwmSetWindowAttribute\0".as_ptr());
+            if !ptr.is_null() {
+                let set_attr: DwmSetWindowAttributeFn = std::mem::transmute(ptr);
+                // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1
+                let no_round: u32 = 1;
+                let _ = set_attr(hwnd, 33, &no_round as *const _ as _, std::mem::size_of::<u32>() as u32);
+                // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
+                let no_border: u32 = 0xFFFFFFFE;
+                let _ = set_attr(hwnd, 34, &no_border as *const _ as _, std::mem::size_of::<u32>() as u32);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_transparent_overlay_style(_hwnd: isize) {}
 
 #[cfg(windows)]
 #[allow(non_snake_case)]
@@ -2200,5 +2327,155 @@ pub fn apply_prevent_sleep(enabled: bool) {
     #[cfg(not(windows))]
     {
         let _ = enabled;
+    }
+}
+
+// ========================================================
+// Cross-platform Native Child WebView Browser Bridge
+// (Windows WebView2 / macOS WKWebView / Linux WebKitGTK)
+// ========================================================
+#[derive(Debug, Clone)]
+pub enum ChildBrowserCmd {
+    Open { url: String, x: f64, y: f64, w: f64, h: f64 },
+    SetBounds { x: f64, y: f64, w: f64, h: f64, visible: bool },
+    Navigate { url: String },
+    History { delta: i32 },
+    Reload,
+    Eval { id: u64, js: String },
+    Close,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ChildBrowserState {
+    pub supported: bool,
+    pub active: bool,
+    pub url: String,
+    pub loading: bool,
+}
+
+type ChildBrowserCallback = std::sync::Arc<dyn Fn(ChildBrowserCmd) + Send + Sync + 'static>;
+static CHILD_BROWSER_CB: std::sync::RwLock<Option<ChildBrowserCallback>> = std::sync::RwLock::new(None);
+static CHILD_BROWSER_STATE: std::sync::RwLock<ChildBrowserState> = std::sync::RwLock::new(ChildBrowserState {
+    supported: false,
+    active: false,
+    url: String::new(),
+    loading: false,
+});
+
+pub fn set_child_browser_callback<F: Fn(ChildBrowserCmd) + Send + Sync + 'static>(f: F) {
+    if let Ok(mut lock) = CHILD_BROWSER_CB.write() {
+        *lock = Some(std::sync::Arc::new(f));
+    }
+    if let Ok(mut st) = CHILD_BROWSER_STATE.write() {
+        st.supported = true;
+    }
+}
+
+pub fn send_child_browser_cmd(cmd: ChildBrowserCmd) -> bool {
+    let cb = CHILD_BROWSER_CB.read().ok().and_then(|l| l.clone());
+    if let Some(cb) = cb {
+        cb(cmd);
+        true
+    } else {
+        false
+    }
+}
+
+pub fn update_child_browser_state<F: FnOnce(&mut ChildBrowserState)>(f: F) {
+    if let Ok(mut st) = CHILD_BROWSER_STATE.write() {
+        f(&mut st);
+    }
+}
+
+pub fn get_child_browser_state() -> ChildBrowserState {
+    CHILD_BROWSER_STATE
+        .read()
+        .map(|s| s.clone())
+        .unwrap_or_default()
+}
+
+type EvalPendingMap = std::sync::Mutex<std::collections::HashMap<u64, tokio::sync::oneshot::Sender<serde_json::Value>>>;
+type EvalChunkMap = std::sync::Mutex<std::collections::HashMap<u64, (usize, Vec<Option<String>>)>>;
+static CHILD_EVAL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn child_eval_pending() -> &'static EvalPendingMap {
+    static MAP: std::sync::OnceLock<EvalPendingMap> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn child_eval_chunks() -> &'static EvalChunkMap {
+    static MAP: std::sync::OnceLock<EvalChunkMap> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn resolve_child_browser_eval(id: u64, value: serde_json::Value) {
+    if let Ok(mut c) = child_eval_chunks().lock() {
+        c.remove(&id);
+    }
+    let tx = child_eval_pending().lock().ok().and_then(|mut m| m.remove(&id));
+    if let Some(tx) = tx {
+        let _ = tx.send(value);
+    }
+}
+
+pub fn resolve_child_browser_eval_err(id: u64, msg: &str) {
+    resolve_child_browser_eval(id, serde_json::json!({ "__err": msg }));
+}
+
+pub fn resolve_child_browser_eval_json(id: u64, json_str: &str) {
+    match serde_json::from_str::<serde_json::Value>(json_str) {
+        Ok(val) => resolve_child_browser_eval(id, val),
+        Err(e) => resolve_child_browser_eval_err(id, &format!("eval json parse error: {}", e)),
+    }
+}
+
+pub fn resolve_child_browser_eval_chunk(id: u64, idx: usize, total: usize, chunk: &str) {
+    if total == 0 || idx >= total || total > 128 {
+        return;
+    }
+    let full = {
+        let Ok(mut map) = child_eval_chunks().lock() else {
+            return;
+        };
+        let entry = map.entry(id).or_insert_with(|| (total, vec![None; total]));
+        if entry.0 != total || idx >= entry.1.len() {
+            return;
+        }
+        entry.1[idx] = Some(chunk.to_string());
+        if entry.1.iter().all(|p| p.is_some()) {
+            let parts = map.remove(&id).map(|(_, v)| v).unwrap_or_default();
+            Some(parts.into_iter().flatten().collect::<String>())
+        } else {
+            None
+        }
+    };
+    if let Some(joined) = full {
+        resolve_child_browser_eval_json(id, &joined);
+    }
+}
+
+pub async fn eval_child_browser_js(js: String, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    let id = CHILD_EVAL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Ok(mut m) = child_eval_pending().lock() {
+        m.insert(id, tx);
+    }
+    if !send_child_browser_cmd(ChildBrowserCmd::Eval { id, js }) {
+        if let Ok(mut m) = child_eval_pending().lock() {
+            m.remove(&id);
+        }
+        return Err("Child browser not supported".to_string());
+    }
+    match tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), rx).await {
+        Ok(Ok(val)) => Ok(val),
+        _ => {
+            if let Ok(mut m) = child_eval_pending().lock() {
+                m.remove(&id);
+            }
+            if let Ok(mut c) = child_eval_chunks().lock() {
+                c.remove(&id);
+            }
+            Err("Child browser eval timed out".to_string())
+        }
     }
 }

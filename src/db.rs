@@ -33,7 +33,8 @@ fn open_and_init() -> Connection {
              project TEXT,
              pinned INTEGER,
              pinned_ms INTEGER,
-             auto_named INTEGER
+             auto_named INTEGER,
+             llm_model TEXT
          );
          CREATE TABLE IF NOT EXISTS session_events (
              seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,10 +93,17 @@ fn open_and_init() -> Connection {
              kind TEXT NOT NULL,
              mcp_id TEXT NOT NULL
          );
-         CREATE INDEX IF NOT EXISTS idx_session_exported_files_sid ON session_exported_files(session_id);",
+         CREATE INDEX IF NOT EXISTS idx_session_exported_files_sid ON session_exported_files(session_id);
+         CREATE TABLE IF NOT EXISTS session_bookmarks (
+             session_id TEXT NOT NULL,
+             msg_key TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             PRIMARY KEY (session_id, msg_key)
+         );",
     );
     let _ = conn.execute("ALTER TABLE session_events ADD COLUMN abstract TEXT", []);
     let _ = conn.execute("ALTER TABLE project_settings ADD COLUMN custom_path TEXT", []);
+    let _ = conn.execute("ALTER TABLE sessions ADD COLUMN llm_model TEXT", []);
     migrate_legacy_json_if_needed(&conn);
     migrate_legacy_model_caps_if_needed(&conn);
     migrate_legacy_automations_if_needed(&conn);
@@ -215,7 +223,7 @@ fn migrate_legacy_json_if_needed(conn: &Connection) {
 pub fn read_session_index() -> Vec<SessionMeta> {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = match conn.prepare(
-        "SELECT id, name, created_ms, updated_ms, archived, folder, archived_ms, project, pinned, pinned_ms, auto_named
+        "SELECT id, name, created_ms, updated_ms, archived, folder, archived_ms, project, pinned, pinned_ms, auto_named, llm_model
          FROM sessions ORDER BY rowid ASC",
     ) {
         Ok(s) => s,
@@ -234,6 +242,7 @@ pub fn read_session_index() -> Vec<SessionMeta> {
             pinned: r.get::<_, Option<i64>>(8)?.map(|v| v != 0),
             pinned_ms: r.get::<_, Option<i64>>(9)?.map(|v| v as u64),
             auto_named: r.get::<_, Option<i64>>(10)?.map(|v| v != 0),
+            llm_model: r.get(11)?,
         })
     });
     match rows {
@@ -251,8 +260,8 @@ pub fn write_session_index(list: &[SessionMeta]) {
     for m in list {
         let _ = tx.execute(
             "INSERT INTO sessions
-             (id, name, created_ms, updated_ms, archived, folder, archived_ms, project, pinned, pinned_ms, auto_named)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             (id, name, created_ms, updated_ms, archived, folder, archived_ms, project, pinned, pinned_ms, auto_named, llm_model)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 m.id,
                 m.name,
@@ -265,6 +274,7 @@ pub fn write_session_index(list: &[SessionMeta]) {
                 m.pinned.map(|b| if b { 1i64 } else { 0i64 }),
                 m.pinned_ms.map(|v| v as i64),
                 m.auto_named.map(|b| if b { 1i64 } else { 0i64 }),
+                m.llm_model,
             ],
         );
     }
@@ -536,6 +546,58 @@ pub fn update_session_event_by_seq(seq: i64, data_str: &str) {
         "UPDATE session_events SET data = ?1 WHERE seq = ?2",
         params![data_str, seq],
     );
+}
+
+pub fn insert_session_events_before_seq(
+    session_id: &str,
+    before_seq: i64,
+    events: &[(u64, serde_json::Value)],
+) {
+    if session_id.trim().is_empty() || events.is_empty() {
+        return;
+    }
+    let mut conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let tx = match conn.transaction() {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+    let mut tail: Vec<(i64, String, Option<String>)> = Vec::new();
+    {
+        if let Ok(mut stmt) = tx.prepare(
+            "SELECT ts, data, abstract FROM session_events WHERE session_id = ?1 AND seq >= ?2 ORDER BY seq ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![session_id, before_seq], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            }) {
+                for row in rows.flatten() {
+                    tail.push(row);
+                }
+            }
+        }
+    }
+    let _ = tx.execute(
+        "DELETE FROM session_events WHERE session_id = ?1 AND seq >= ?2",
+        params![session_id, before_seq],
+    );
+    for (ts, val) in events {
+        if let Ok(s) = serde_json::to_string(val) {
+            let _ = tx.execute(
+                "INSERT INTO session_events (session_id, ts, data) VALUES (?1, ?2, ?3)",
+                params![session_id, *ts as i64, s],
+            );
+        }
+    }
+    for (ts, data, abs) in tail {
+        let _ = tx.execute(
+            "INSERT INTO session_events (session_id, ts, data, abstract) VALUES (?1, ?2, ?3, ?4)",
+            params![session_id, ts, data, abs],
+        );
+    }
+    let _ = tx.commit();
 }
 
 pub fn save_file_snapshot(session_id: &str, turn_ts: u64, file_path: &str, existed: bool, content: &str) {
@@ -872,4 +934,92 @@ pub fn set_meta(key: &str, value: &str) {
 pub fn delete_meta(key: &str) {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let _ = conn.execute("DELETE FROM meta WHERE key = ?1", params![key]);
+}
+
+pub fn rename_project_records(old_name: &str, new_name: &str) {
+    let conn = db().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = conn.execute(
+        "UPDATE project_settings SET project_key = ?2 WHERE project_key = ?1",
+        params![old_name, new_name],
+    );
+    let _ = conn.execute(
+        "UPDATE sessions SET project = ?2 WHERE project = ?1",
+        params![old_name, new_name],
+    );
+}
+
+pub fn list_session_bookmarks(session_id: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let conn = DB_CONN.get_or_init(|| Mutex::new(open_and_init()));
+    if let Ok(guard) = conn.lock() {
+        if let Ok(mut stmt) = guard.prepare(
+            "SELECT msg_key FROM session_bookmarks WHERE session_id = ?1 ORDER BY created_at ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![session_id], |row| row.get::<_, String>(0)) {
+                for r in rows.flatten() {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn vault_key_get() -> Option<String> {
+    let conn = DB_CONN.get_or_init(|| Mutex::new(open_and_init()));
+    let guard = conn.lock().ok()?;
+    let _ = guard.execute_batch(
+        "CREATE TABLE IF NOT EXISTS vault_internal (id TEXT PRIMARY KEY, key_hex TEXT NOT NULL);"
+    );
+    guard
+        .query_row(
+            "SELECT key_hex FROM vault_internal WHERE id = 'master_v3'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+}
+
+pub fn vault_key_set(key_hex: &str) -> Result<(), String> {
+    let conn = DB_CONN.get_or_init(|| Mutex::new(open_and_init()));
+    let guard = conn.lock().map_err(|e| e.to_string())?;
+    guard
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS vault_internal (id TEXT PRIMARY KEY, key_hex TEXT NOT NULL);"
+        )
+        .map_err(|e| e.to_string())?;
+    guard
+        .execute(
+            "INSERT OR REPLACE INTO vault_internal (id, key_hex) VALUES ('master_v3', ?1)",
+            params![key_hex],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn vault_key_purge() {
+    if let Ok(guard) = DB_CONN.get_or_init(|| Mutex::new(open_and_init())).lock() {
+        let _ = guard.execute_batch("DROP TABLE IF EXISTS vault_internal;");
+    }
+}
+
+pub fn set_session_bookmark(session_id: &str, msg_key: &str, bookmarked: bool, now_ms: u64) -> Result<(), String> {
+    let conn = DB_CONN.get_or_init(|| Mutex::new(open_and_init()));
+    let guard = conn.lock().map_err(|e| e.to_string())?;
+    if bookmarked {
+        guard
+            .execute(
+                "INSERT OR REPLACE INTO session_bookmarks (session_id, msg_key, created_at) VALUES (?1, ?2, ?3)",
+                params![session_id, msg_key, now_ms as i64],
+            )
+            .map_err(|e| e.to_string())?;
+    } else {
+        guard
+            .execute(
+                "DELETE FROM session_bookmarks WHERE session_id = ?1 AND msg_key = ?2",
+                params![session_id, msg_key],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

@@ -3,6 +3,22 @@ use std::io::Write;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AudioModelEntry {
+    pub id: String,      // "{prov_id}::{model}"
+    pub prov_id: String,
+    pub model: String,
+    /// "pending" | "transcription" | "speech" | "realtime"
+    #[serde(default = "default_audio_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub validating: bool,
+}
+
+fn default_audio_kind() -> String {
+    "pending".to_string()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProxyConfig {
     #[serde(default)]
     pub enabled: bool,
@@ -34,7 +50,8 @@ pub struct Settings {
     pub openrouter_jev_model: Option<String>,
     #[serde(default, skip_serializing)]
     pub openrouter_llm_model: Option<String>,
-    pub rail_lines: Option<i64>,
+    #[serde(alias = "rail_lines")]
+    pub chat_minimap_lines: Option<i64>,
     pub agent_retries: Option<i64>,
     pub agent_gate: Option<i64>,
     pub agent_preclear_skip: Option<bool>,
@@ -76,6 +93,21 @@ pub struct Settings {
     #[serde(default)]
     pub semantic_model_id: Option<String>,
     #[serde(default)]
+    pub voice_assistant_enabled: Option<bool>,
+    #[serde(default)]
+    pub voice_assistant_model_id: Option<String>,
+    /// True only when Voice Assistant was auto-disabled because Transcription went off.
+    /// Cleared immediately on any manual user toggle or switch to a local model.
+    #[serde(default)]
+    pub voice_auto_disabled_by_transcription: Option<bool>,
+    /// Confidence threshold for the local voice intent classifier (0.0..1.0; default 0.50).
+    #[serde(default)]
+    pub voice_intent_threshold: Option<f32>,
+    #[serde(default)]
+    pub voice_activation_mode: Option<String>, // "wake" | "ptt"
+    #[serde(default)]
+    pub voice_ptt_hotkey: Option<String>, // e.g. "F9", "Ctrl+Space", "RightAlt"
+    #[serde(default)]
     pub structural_symbol_search_enabled: Option<bool>,
     #[serde(default)]
     pub auto_healing_enabled: Option<bool>,
@@ -92,6 +124,10 @@ pub struct Settings {
     #[serde(default)]
     pub notification_volume: Option<u8>,
     #[serde(default)]
+    pub voice_widget_enabled: Option<bool>,
+    #[serde(default)]
+    pub voice_sound_volume: Option<u8>,
+    #[serde(default)]
     pub prevent_sleep: Option<bool>,
     #[serde(default)]
     pub keep_in_tray: Option<bool>,
@@ -99,6 +135,18 @@ pub struct Settings {
     pub auto_update_enabled: Option<bool>,
     #[serde(default)]
     pub auto_naming_model: Option<String>,
+    /// Configured online transcription model as `"<prov_id>:<model>"`.
+    #[serde(default)]
+    pub transcription_model: Option<String>,
+    /// Configured online speech (TTS) model as `"<prov_id>:<model>"`.
+    #[serde(default)]
+    pub speech_model: Option<String>,
+    /// Playback speed multiplier for Speech (TTS) playback (`1.0`..=`3.0`, default `1.0`).
+    #[serde(default)]
+    pub speech_speed: Option<f32>,
+    /// Audio models pool (transcription / speech / realtime).
+    #[serde(default)]
+    pub audio_models: Vec<AudioModelEntry>,
     pub providers: Option<Vec<ProviderCfg>>,
     pub mcp_servers: Option<Vec<crate::mcp::McpServerConfig>>,
     #[serde(default)]
@@ -231,8 +279,98 @@ impl Settings {
         self.advisor_max_uses.unwrap_or(3).clamp(1, 10) as usize
     }
 
+    pub fn speech_speed(&self) -> f32 {
+        let v = self.speech_speed.unwrap_or(1.0);
+        if v.is_finite() { v.clamp(1.0, 3.0) } else { 1.0 }
+    }
+
     pub fn is_auto_healing_enabled(&self) -> bool {
-        self.auto_healing_enabled.unwrap_or(true)
+        true
+    }
+    pub fn is_voice_assistant_enabled(&self) -> bool {
+        self.voice_assistant_enabled.unwrap_or(false)
+    }
+    pub fn parsed_transcription_model(&self) -> Option<(String, String)> {
+        let raw = self.transcription_model.as_deref()?.trim();
+        if raw.is_empty() || raw.eq_ignore_ascii_case("disable") || raw.eq_ignore_ascii_case("disabled") {
+            return None;
+        }
+        let idx = raw.find(':')?;
+        let prov_id = raw[..idx].trim();
+        let model = raw[idx + 1..].trim();
+        if prov_id.is_empty() || model.is_empty() {
+            return None;
+        }
+        Some((prov_id.to_string(), model.to_string()))
+    }
+    pub fn is_transcription_model_active(&self) -> bool {
+        let Some((prov_id, model)) = self.parsed_transcription_model() else {
+            return false;
+        };
+        let prov_ok = provider_list(self)
+            .into_iter()
+            .any(|p| p.id == prov_id && crate::providers::is_provider_configured(&p));
+        if !prov_ok {
+            return false;
+        }
+        // If present in audio_models pool, ensure it is validated as transcription
+        if let Some(entry) = self.audio_models.iter().find(|e| e.prov_id == prov_id && e.model == model) {
+            entry.kind == "transcription" && !entry.validating
+        } else {
+            true
+        }
+    }
+    pub fn parsed_speech_model(&self) -> Option<(String, String)> {
+        let raw = self.speech_model.as_deref()?.trim();
+        if raw.is_empty() || raw.eq_ignore_ascii_case("disable") || raw.eq_ignore_ascii_case("disabled") {
+            return None;
+        }
+        let idx = raw.find(':')?;
+        let prov_id = raw[..idx].trim();
+        let model = raw[idx + 1..].trim();
+        if prov_id.is_empty() || model.is_empty() {
+            return None;
+        }
+        Some((prov_id.to_string(), model.to_string()))
+    }
+    pub fn is_speech_model_active(&self) -> bool {
+        let Some((prov_id, model)) = self.parsed_speech_model() else {
+            return false;
+        };
+        let prov_ok = provider_list(self)
+            .into_iter()
+            .any(|p| p.id == prov_id && crate::providers::is_provider_configured(&p));
+        if !prov_ok {
+            return false;
+        }
+        if let Some(entry) = self.audio_models.iter().find(|e| e.prov_id == prov_id && e.model == model) {
+            entry.kind == "speech" && !entry.validating
+        } else {
+            true
+        }
+    }
+    pub fn voice_intent_threshold(&self) -> f32 {
+        self.voice_intent_threshold.unwrap_or(0.50).clamp(0.05, 0.99)
+    }
+    pub fn voice_activation_mode(&self) -> String {
+        match self.voice_activation_mode.as_deref() {
+            Some("ptt") => "ptt".to_string(),
+            _ => "wake".to_string(),
+        }
+    }
+    pub fn voice_ptt_hotkey(&self) -> String {
+        self.voice_ptt_hotkey
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("F9")
+            .to_string()
+    }
+    pub fn is_voice_widget_enabled(&self) -> bool {
+        self.voice_widget_enabled.unwrap_or(true)
+    }
+    pub fn voice_sound_volume(&self) -> u8 {
+        self.voice_sound_volume.unwrap_or(70).clamp(10, 100)
     }
     pub fn is_subagents_enabled(&self) -> bool {
         self.subagents_enabled.unwrap_or(false)
@@ -244,6 +382,20 @@ impl Settings {
             return false;
         }
         ba
+    }
+
+    pub fn is_dap_enabled(&self) -> bool {
+        self.enabled_builtin_skills
+            .as_ref()
+            .map(|list| list.iter().any(|s| s == "dap"))
+            .unwrap_or(false)
+    }
+
+    pub fn is_writer_enabled(&self) -> bool {
+        self.enabled_builtin_skills
+            .as_ref()
+            .map(|list| list.iter().any(|s| s == "decia-writer"))
+            .unwrap_or(false)
     }
 
     pub fn keep_in_tray(&self) -> bool {
@@ -270,6 +422,8 @@ impl Settings {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct ProviderCfg {
     pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub key: Option<String>,
     #[serde(default)]
@@ -436,9 +590,52 @@ pub fn data_dir() -> std::path::PathBuf {
     dir
 }
 
+/// Central logs directory inside data_dir().
+/// Automatically migrates any legacy `*.log` files sitting directly in data_dir().
+pub fn logs_dir() -> std::path::PathBuf {
+    static MIGRATED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    let base = data_dir();
+    let ldir = base.join("logs");
+    let _ = fs::create_dir_all(&ldir);
+    MIGRATED.get_or_init(|| {
+        if let Ok(rd) = fs::read_dir(&base) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if p.is_file() {
+                    let is_log = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("log"))
+                        .unwrap_or(false);
+                    if is_log {
+                        if let Some(fname) = p.file_name() {
+                            let dest = ldir.join(fname);
+                            if !dest.exists() {
+                                let _ = fs::rename(&p, &dest);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    ldir
+}
+
+/// Append a single timestamped line to a file inside `logs_dir()`.
+pub fn append_log(file_name: &str, msg: &str) {
+    let path = logs_dir().join(file_name);
+    let secs = crate::sessions::now_ms() / 1000;
+    let line = format!("[{}] {}\n", format_epoch_seconds(secs), msg.trim_end());
+    let _ = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+}
+
 /// Dedicated global logger for debugging LLM prompt cache hit rate.
-/// Writes to cache_debug.log in data_dir().
-/// Easily removable by clearing this function when no longer needed.
+/// Writes to cache_debug.log in logs_dir().
 pub fn log_cache_debug(
     stage: &str,
     model: &str,
@@ -447,7 +644,7 @@ pub fn log_cache_debug(
     resp_usage: Option<&serde_json::Value>,
     duration_ms: u64,
 ) {
-    let log_path = data_dir().join("cache_debug.log");
+    let log_path = logs_dir().join("cache_debug.log");
     let mut file = match fs::OpenOptions::new().create(true).append(true).open(&log_path) {
         Ok(f) => f,
         Err(_) => return,
@@ -619,13 +816,20 @@ pub fn read_settings() -> Settings {
         write_settings_json_only(&s);
     }
 
-    // Hydrate decrypted API keys from decia.db into in-memory Settings
+    // Hydrate decrypted API keys from decia.db into in-memory Settings,
+    // transparently re-encrypting any legacy enc:v1 / enc:v2 keys to enc:v3.
     let db_keys = crate::db::get_all_provider_keys();
     if let Some(list) = s.providers.as_mut() {
         for p in list.iter_mut() {
             if let Some(ek) = db_keys.get(&p.id) {
                 let plain = crate::crypto::enc_decode_v(ek);
                 if !plain.trim().is_empty() {
+                    if !crate::crypto::is_current_format(ek) {
+                        let upgraded = crate::crypto::enc_encode_v(&plain);
+                        if !upgraded.is_empty() {
+                            crate::db::set_provider_key(&p.id, &upgraded, crate::sessions::now_ms());
+                        }
+                    }
                     p.key = Some(plain);
                 }
             }

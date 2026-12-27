@@ -157,7 +157,46 @@ fn find_free_port() -> u16 {
         .unwrap_or(9444)
 }
 
-/// Helper function to execute a CDP command over WebSocket
+type CdpWsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+static CDP_CONN: Mutex<Option<(String, CdpWsStream)>> = Mutex::const_new(None);
+
+async fn cdp_send_recv_on_stream(
+    ws_stream: &mut CdpWsStream,
+    current_id: u64,
+    req_text: &str,
+) -> Result<Value, String> {
+    ws_stream
+        .send(Message::Text(req_text.to_string()))
+        .await
+        .map_err(|e| format!("Failed to send CDP message: {}", e))?;
+
+    let timeout_duration = Duration::from_secs(10);
+    let start = Instant::now();
+    while start.elapsed() < timeout_duration {
+        match tokio::time::timeout(Duration::from_secs(3), ws_stream.next()).await {
+            Ok(Some(Ok(msg))) => {
+                if let Message::Text(txt) = msg {
+                    if let Ok(v) = serde_json::from_str::<Value>(&txt) {
+                        if v.get("id").and_then(|id| id.as_u64()) == Some(current_id) {
+                            if let Some(err) = v.get("error") {
+                                return Err(err.to_string());
+                            }
+                            return Ok(v.get("result").cloned().unwrap_or(json!({})));
+                        }
+                    }
+                } else if matches!(msg, Message::Close(_)) {
+                    return Err("CDP WS closed".to_string());
+                }
+            }
+            Ok(Some(Err(e))) => return Err(format!("WS receive error: {}", e)),
+            Ok(None) => return Err("CDP WS stream ended".to_string()),
+            Err(_) => break,
+        }
+    }
+    Ok(json!({}))
+}
+
+/// Helper function to execute a CDP command over a persistent WebSocket connection
 async fn cdp_send_recv(
     ws_url: &str,
     msg_id: &mut u64,
@@ -166,47 +205,41 @@ async fn cdp_send_recv(
 ) -> Result<Value, String> {
     *msg_id += 1;
     let current_id = *msg_id;
-    let req = json!({
+    let req_text = json!({
         "id": current_id,
         "method": method,
         "params": params
-    });
+    })
+    .to_string();
+
+    let mut conn_guard = CDP_CONN.lock().await;
+    if let Some((ref cached_url, ref mut stream)) = *conn_guard {
+        if cached_url == ws_url {
+            match cdp_send_recv_on_stream(stream, current_id, &req_text).await {
+                Ok(v) => return Ok(v),
+                Err(e) if e.starts_with('{') => return Err(e), // CDP JSON error, keep socket alive
+                Err(_) => {
+                    *conn_guard = None;
+                }
+            }
+        } else {
+            *conn_guard = None;
+        }
+    }
 
     let (mut ws_stream, _) = tokio::time::timeout(
-        Duration::from_secs(5),
-        connect_async(ws_url)
+        Duration::from_secs(4),
+        connect_async(ws_url),
     )
     .await
     .map_err(|_| "WebSocket connect timed out".to_string())?
     .map_err(|e| format!("CDP WS connect error: {}", e))?;
 
-    ws_stream
-        .send(Message::Text(req.to_string()))
-        .await
-        .map_err(|e| format!("Failed to send CDP message: {}", e))?;
-
-    let timeout_duration = Duration::from_secs(12);
-    let start = Instant::now();
-
-    while start.elapsed() < timeout_duration {
-        if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_secs(3), ws_stream.next()).await {
-            let msg = msg.map_err(|e| format!("WS receive error: {}", e))?;
-            if let Message::Text(txt) = msg {
-                if let Ok(v) = serde_json::from_str::<Value>(&txt) {
-                    if v.get("id").and_then(|id| id.as_u64()) == Some(current_id) {
-                        if let Some(err) = v.get("error") {
-                            return Err(err.to_string());
-                        }
-                        return Ok(v.get("result").cloned().unwrap_or(json!({})));
-                    }
-                }
-            }
-        } else {
-            break;
-        }
+    let res = cdp_send_recv_on_stream(&mut ws_stream, current_id, &req_text).await;
+    if res.is_ok() || matches!(&res, Err(e) if e.starts_with('{')) {
+        *conn_guard = Some((ws_url.to_string(), ws_stream));
     }
-
-    Ok(json!({}))
+    res
 }
 
 /// Forcefully removes a directory even if temporary lock handles exist
@@ -1049,14 +1082,15 @@ async fn refresh_browser_state(
     let at_bottom = val.get("at_bottom").and_then(|v| v.as_bool()).unwrap_or(false);
     let at_top = val.get("at_top").and_then(|v| v.as_bool()).unwrap_or(true);
 
-    // 2. Capture screenshot as JPEG
+    // 2. Capture screenshot as fast JPEG
     let shot_res = cdp_send_recv(
         ws_url,
         msg_id,
         "Page.captureScreenshot",
         json!({
             "format": "jpeg",
-            "quality": 65
+            "quality": 52,
+            "optimizeForSpeed": true
         })
     ).await;
 
@@ -1283,7 +1317,289 @@ fn resolve_sandboxed_local_browser_url(
 }
 
 /// Navigates to a URL
+/// Mirror agent-driven navigation into the visible native child WebView (when supported).
+/// Opens hidden (`0x0`) if the child WebView is not yet created so it never pops over Compose.
+fn sync_child_browser_url(url: &str) {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed == "about:blank" || trimmed.starts_with("chrome-error://") {
+        return;
+    }
+    let child_st = crate::platform::get_child_browser_state();
+    if !child_st.supported {
+        return;
+    }
+    if child_st.active {
+        if child_st.url != trimmed {
+            crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Navigate {
+                url: trimmed.to_string(),
+            });
+        }
+    } else {
+        crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Open {
+            url: trimmed.to_string(),
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        });
+    }
+}
+
+/// Extract rendered visible text from the currently loaded page.
+/// Routes to the visible native Child WebView on desktop; falls back to CDP in web mode.
+pub async fn browser_get_visible_text(max_chars: usize) -> String {
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported && child_st.active {
+        let js = r#"
+            if (!document.body) return '';
+            const sy = window.scrollY || window.pageYOffset || 0;
+            const vh = window.innerHeight || 800;
+            if (sy > 80) {
+                const out = [];
+                const seen = new Set();
+                const blocks = document.querySelectorAll('h1,h2,h3,h4,p,li,tr,article,[role="row"]');
+                for (const el of blocks) {
+                    const r = el.getBoundingClientRect();
+                    if (r.height <= 0 || r.width <= 0) continue;
+                    if (r.bottom < -120 || r.top > vh + 240) continue;
+                    if (el.children.length > 0 && el.tagName === 'ARTICLE') continue;
+                    const t = (el.innerText || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{2,}/g, ' | ').trim();
+                    if (t && t.length > 2 && !seen.has(t)) {
+                        seen.add(t);
+                        out.push(t);
+                    }
+                }
+                if (out.length > 0) return out.join('\n');
+            }
+            return (document.body.innerText || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        "#.to_string();
+        if let Ok(val) = crate::platform::eval_child_browser_js(js, 4000).await {
+            if let Some(txt) = val.as_str() {
+                let t = txt.trim();
+                if t.chars().count() > max_chars {
+                    let clipped: String = t.chars().take(max_chars).collect();
+                    return format!("{}…", clipped);
+                }
+                return t.to_string();
+            }
+        }
+        return String::new();
+    }
+
+    let ws_opt = {
+        let guard = BROWSER_SESSION.lock().await;
+        guard.as_ref().map(|s| s.ws_url.clone())
+    };
+    let Some(ws_url) = ws_opt else {
+        return String::new();
+    };
+    let mut msg_id = 9100u64;
+    let expr = r#"(() => {
+        if (!document.body) return '';
+        const sy = window.scrollY || window.pageYOffset || 0;
+        const vh = window.innerHeight || 800;
+        if (sy > 80) {
+            const topBound = -200;
+            const botBound = vh + 400;
+            const out = [];
+            const seen = new Set();
+            const blocks = document.querySelectorAll('h1,h2,h3,h4,p,li,tr,article,section,[role="row"]');
+            for (const el of blocks) {
+                const r = el.getBoundingClientRect();
+                if (r.height <= 0 || r.width <= 0) continue;
+                if (r.bottom < topBound || r.top > botBound) continue;
+                if (el.children.length > 0 && (el.tagName === 'SECTION' || el.tagName === 'ARTICLE')) continue;
+                const t = (el.innerText || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{2,}/g, ' | ').trim();
+                if (t && t.length > 2 && !seen.has(t)) {
+                    seen.add(t);
+                    out.push(t);
+                }
+            }
+            if (out.length > 0) return out.join('\n');
+        }
+        const raw = document.body.innerText || '';
+        return raw.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    })()"#;
+    let Ok(res) = cdp_send_recv(
+        &ws_url,
+        &mut msg_id,
+        "Runtime.evaluate",
+        json!({ "expression": expr, "returnByValue": true }),
+    )
+    .await
+    else {
+        return String::new();
+    };
+    let txt = res
+        .pointer("/result/value")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if txt.chars().count() > max_chars {
+        let clipped: String = txt.chars().take(max_chars).collect();
+        format!("{}…", clipped)
+    } else {
+        txt.to_string()
+    }
+}
+
+static LAST_CHILD_STATE: std::sync::RwLock<Option<BrowserState>> = std::sync::RwLock::new(None);
+
+fn parse_interactive_to_elements(lines: &[String]) -> Vec<InteractiveElement> {
+    lines
+        .iter()
+        .filter_map(|line| {
+            let rest = line.strip_prefix('[')?;
+            let (idx_s, after) = rest.split_once("] ")?;
+            let index = idx_s.parse::<usize>().ok()?;
+            let (role, rest2) = after.split_once(' ').unwrap_or((after, ""));
+            let text = if let Some(q) = rest2.strip_prefix('"') {
+                q.split('"').next().unwrap_or("").to_string()
+            } else {
+                rest2.trim().to_string()
+            };
+            Some(InteractiveElement {
+                index,
+                role: role.to_string(),
+                text,
+                x: 0,
+                y: 0,
+                rect: ElementRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+            })
+        })
+        .collect()
+}
+
+async fn child_extract_state(last_action: &str) -> Result<BrowserState, String> {
+    let js = r#"
+        const sel = 'a,button,input,textarea,select,[role="button"],[role="link"],[role="searchbox"]';
+        const seen = new Set();
+        const ordered = [];
+        const pushFrom = (root) => {
+            if (!root) return;
+            for (const el of root.querySelectorAll(sel)) {
+                if (!seen.has(el)) { seen.add(el); ordered.push(el); }
+            }
+        };
+        // 1. Search inputs first
+        for (const el of document.querySelectorAll('input[type="search"],[role="searchbox"],textarea')) {
+            if (!seen.has(el)) { seen.add(el); ordered.push(el); }
+        }
+        // 2. Main content / search results next
+        document.querySelectorAll('#rso,#search,main,[role="main"],article').forEach(pushFrom);
+        // 3. Everything else
+        pushFrom(document);
+
+        const interactive = [];
+        let idx = 1;
+        for (const el of ordered) {
+            if (idx > 30) break;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 1 || r.height <= 1) continue;
+            const tag = el.tagName.toLowerCase();
+            const role = el.getAttribute('role') || (tag === 'a' ? 'link' : (tag === 'input' ? (el.type || 'input') : tag));
+            const rawTxt = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+            const text = rawTxt.slice(0, 65);
+            if (!text && tag !== 'input' && tag !== 'textarea') continue;
+            const low = text.toLowerCase();
+            if (low === 'skip to main content' || low === 'accessibility help' || low === 'google apps') continue;
+            el.setAttribute('data-decia-idx', String(idx));
+            const href = (tag === 'a' && el.href) ? el.href.slice(0, 95) : '';
+            interactive.push('[' + idx + '] ' + role + (text ? ' "' + text + '"' : '') + (href ? ' (' + href + ')' : ''));
+            idx++;
+        }
+        const sy = Math.round(window.scrollY || window.pageYOffset || 0);
+        const vh = Math.round(window.innerHeight || 800);
+        const sh = Math.round(Math.max(document.documentElement.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0));
+        const maxS = Math.max(0, sh - vh);
+        const pct = maxS > 0 ? Math.min(100, Math.round((sy / maxS) * 100)) : 0;
+        const __rawTitle = document.title || '';
+        return {
+            url: location.href || '',
+            title: __rawTitle.startsWith('__DECIA_EV') ? (window.__deciaOldTitle || '') : __rawTitle,
+            scroll_y: sy,
+            max_scroll: maxS,
+            scroll_percent: pct,
+            at_top: sy <= 8,
+            at_bottom: maxS <= 8 || sy >= maxS - 12,
+            interactive
+        };
+    "#.to_string();
+    let v = crate::platform::eval_child_browser_js(js, 8000).await?;
+    if let Some(err) = v.get("__err").and_then(|x| x.as_str()) {
+        return Err(err.to_string());
+    }
+    let interactive: Vec<String> = v
+        .get("interactive")
+        .and_then(|x| x.as_array())
+        .map(|arr| arr.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let elements = parse_interactive_to_elements(&interactive);
+    let st = BrowserState {
+        is_active: true,
+        url: v.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        title: v.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        screenshot: String::new(),
+        interactive,
+        elements,
+        network_logs: Vec::new(),
+        last_action: last_action.to_string(),
+        error: None,
+        is_bot_challenge: false,
+        challenge_type: None,
+        scroll_y: v.get("scroll_y").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+        max_scroll: v.get("max_scroll").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+        scroll_percent: v.get("scroll_percent").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+        at_top: v.get("at_top").and_then(|x| x.as_bool()).unwrap_or(true),
+        at_bottom: v.get("at_bottom").and_then(|x| x.as_bool()).unwrap_or(false),
+    };
+    if let Ok(mut g) = LAST_CHILD_STATE.write() {
+        *g = Some(st.clone());
+    }
+    Ok(st)
+}
+
+async fn child_wait_settle(max_ms: u64) {
+    let start = std::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    while start.elapsed().as_millis() < max_ms as u128 {
+        if !crate::platform::get_child_browser_state().loading {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(140)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(450)).await;
+}
+
 pub async fn browser_navigate(raw_url: &str) -> Result<BrowserState, String> {
+    let settings = crate::storage::read_settings();
+    if !settings.is_browser_automation_enabled() {
+        return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported {
+        let trimmed = raw_url.trim();
+        let target = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            trimmed.to_string()
+        } else {
+            format!("https://{}", trimmed)
+        };
+        if child_st.active {
+            crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Navigate {
+                url: target.clone(),
+            });
+        } else {
+            crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Open {
+                url: target.clone(),
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            });
+        }
+        child_wait_settle(7000).await;
+        return child_extract_state("Navigated").await;
+    }
     let settings = crate::storage::read_settings();
     if !settings.is_browser_automation_enabled() {
         return Err("Browser Automation is disabled in Settings > Features".to_string());
@@ -1439,6 +1755,8 @@ pub async fn browser_navigate(raw_url: &str) -> Result<BrowserState, String> {
         at_top,
     };
 
+    sync_child_browser_url(&session.state.url);
+
     Ok(session.state.clone())
 }
 
@@ -1447,6 +1765,16 @@ pub async fn browser_click(element_index: usize) -> Result<BrowserState, String>
     let settings = crate::storage::read_settings();
     if !settings.is_browser_automation_enabled() {
         return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported && child_st.active {
+        let js = format!(
+            "const el = document.querySelector('[data-decia-idx=\"{}\"]'); if (!el) return {{ ok: false }}; el.scrollIntoView({{ behavior: 'smooth', block: 'center' }}); await new Promise(r => setTimeout(r, 180)); el.click(); return {{ ok: true }};",
+            element_index
+        );
+        let _ = crate::platform::eval_child_browser_js(js, 4000).await?;
+        child_wait_settle(3500).await;
+        return child_extract_state("Clicked").await;
     }
 
     let mut guard = BROWSER_SESSION.lock().await;
@@ -1553,12 +1881,12 @@ pub async fn browser_click(element_index: usize) -> Result<BrowserState, String>
         let _ = sanitize_search_engine_and_consent(&ws_url, &mut session.msg_id).await;
     }
 
-    // Rate-limiting debounce to prevent HTTP 429 Too Many Requests
-    tokio::time::sleep(Duration::from_millis(350)).await;
+    // Brief settle debounce after click
+    tokio::time::sleep(Duration::from_millis(80)).await;
 
     let mut state_tuple = refresh_browser_state(&ws_url, &mut session.msg_id).await?;
     if state_tuple.3.is_empty() && state_tuple.6.is_none() {
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         if let Ok(retry) = refresh_browser_state(&ws_url, &mut session.msg_id).await {
             if !retry.3.is_empty() || retry.6.is_some() {
                 state_tuple = retry;
@@ -1585,6 +1913,8 @@ pub async fn browser_click(element_index: usize) -> Result<BrowserState, String>
         at_bottom,
         at_top,
     };
+
+    sync_child_browser_url(&session.state.url);
 
     Ok(session.state.clone())
 }
@@ -1614,11 +1944,11 @@ pub async fn browser_click_coords(x: i32, y: i32) -> Result<BrowserState, String
         "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1
     })).await;
 
-    wait_for_page_settle(&ws_url, &mut session.msg_id, 3500).await;
+    wait_for_page_settle(&ws_url, &mut session.msg_id, 800).await;
 
     let mut state_tuple = refresh_browser_state(&ws_url, &mut session.msg_id).await?;
     if state_tuple.3.is_empty() && state_tuple.6.is_none() {
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         if let Ok(retry) = refresh_browser_state(&ws_url, &mut session.msg_id).await {
             if !retry.3.is_empty() || retry.6.is_some() {
                 state_tuple = retry;
@@ -1646,6 +1976,8 @@ pub async fn browser_click_coords(x: i32, y: i32) -> Result<BrowserState, String
         at_top,
     };
 
+    sync_child_browser_url(&session.state.url);
+
     Ok(session.state.clone())
 }
 
@@ -1654,6 +1986,23 @@ pub async fn browser_type(element_index: usize, text: &str, press_enter: bool) -
     let settings = crate::storage::read_settings();
     if !settings.is_browser_automation_enabled() {
         return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported && child_st.active {
+        let txt_json = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string());
+        let js = format!(
+            "const el = document.querySelector('[data-decia-idx=\"{}\"]'); if (!el) return {{ ok: false }}; el.scrollIntoView({{ behavior: 'smooth', block: 'center' }}); el.focus(); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set || Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')?.set; if (setter && (el.tagName==='INPUT'||el.tagName==='TEXTAREA')) setter.call(el, {txt}); else el.value = {txt}; el.dispatchEvent(new Event('input',{{bubbles:true}})); el.dispatchEvent(new Event('change',{{bubbles:true}})); if ({enter}) {{ el.dispatchEvent(new KeyboardEvent('keydown',{{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}})); el.dispatchEvent(new KeyboardEvent('keyup',{{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}})); if (el.form) {{ try {{ el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }} catch(_) {{}} }} }} return {{ ok: true }};",
+            element_index,
+            txt = txt_json,
+            enter = if press_enter { "true" } else { "false" }
+        );
+        let _ = crate::platform::eval_child_browser_js(js, 4000).await?;
+        if press_enter {
+            child_wait_settle(4500).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        return child_extract_state("Typed").await;
     }
 
     // First click to focus element
@@ -1700,9 +2049,9 @@ pub async fn browser_type(element_index: usize, text: &str, press_enter: bool) -
         "#, element_index);
         let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Runtime.evaluate", json!({ "expression": submit_script })).await;
 
-        wait_for_page_settle(&ws_url, &mut session.msg_id, 3500).await;
+        wait_for_page_settle(&ws_url, &mut session.msg_id, 1800).await;
     } else {
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
     }
 
     let mut state_tuple = refresh_browser_state(&ws_url, &mut session.msg_id).await?;
@@ -1735,6 +2084,8 @@ pub async fn browser_type(element_index: usize, text: &str, press_enter: bool) -
         at_top,
     };
 
+    sync_child_browser_url(&session.state.url);
+
     Ok(session.state.clone())
 }
 
@@ -1743,6 +2094,20 @@ pub async fn browser_scroll(direction: &str) -> Result<BrowserState, String> {
     let settings = crate::storage::read_settings();
     if !settings.is_browser_automation_enabled() {
         return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported && child_st.active {
+        let dy = if direction.eq_ignore_ascii_case("up") {
+            -550
+        } else if let Ok(v) = direction.parse::<i32>() {
+            v
+        } else {
+            550
+        };
+        let js = format!("window.scrollBy({{ top: {}, behavior: 'smooth' }}); return {{ ok: true }};", dy);
+        let _ = crate::platform::eval_child_browser_js(js, 3000).await?;
+        tokio::time::sleep(Duration::from_millis(420)).await;
+        return child_extract_state("Scrolled").await;
     }
 
     let is_up = direction.eq_ignore_ascii_case("up");
@@ -1782,7 +2147,7 @@ pub async fn browser_scroll(direction: &str) -> Result<BrowserState, String> {
         "returnByValue": true
     })).await;
 
-    tokio::time::sleep(Duration::from_millis(220)).await;
+    tokio::time::sleep(Duration::from_millis(45)).await;
 
     let (url, title, interactive, elements, screenshot, network_logs, error, is_bot_challenge, challenge_type, scroll_y, max_scroll, scroll_percent, at_bottom, at_top) = refresh_browser_state(&ws_url, &mut session.msg_id).await?;
 
@@ -1813,11 +2178,23 @@ pub async fn browser_scroll(direction: &str) -> Result<BrowserState, String> {
         at_top,
     };
 
+    sync_child_browser_url(&session.state.url);
+
     Ok(session.state.clone())
 }
 
 /// Scrolls smoothly directly to a numbered element, heading, or landmark section
 pub async fn browser_scroll_to(element_index: usize) -> Result<BrowserState, String> {
+    let child_st = crate::platform::get_child_browser_state();
+    if child_st.supported && child_st.active {
+        let js = format!(
+            "const el = document.querySelector('[data-decia-idx=\"{}\"]'); if (el) el.scrollIntoView({{ behavior: 'smooth', block: 'center' }}); return {{ ok: !!el }};",
+            element_index
+        );
+        let _ = crate::platform::eval_child_browser_js(js, 3000).await?;
+        tokio::time::sleep(Duration::from_millis(380)).await;
+        return child_extract_state("Scrolled").await;
+    }
     let ws_url = ensure_running_browser().await?;
     let mut guard = BROWSER_SESSION.lock().await;
     let session = guard.as_mut().ok_or_else(|| "Browser session not active".to_string())?;
@@ -1861,17 +2238,202 @@ pub async fn browser_scroll_to(element_index: usize) -> Result<BrowserState, Str
         at_top,
     };
 
+    sync_child_browser_url(&session.state.url);
+
     Ok(session.state.clone())
 }
 
 /// Gets the current browser state for UI and Model
 pub async fn get_browser_state() -> BrowserState {
+    if crate::platform::get_child_browser_state().supported {
+        if let Ok(g) = LAST_CHILD_STATE.read() {
+            if let Some(ref st) = *g {
+                return st.clone();
+            }
+        }
+    }
     let guard = BROWSER_SESSION.lock().await;
     if let Some(ref session) = *guard {
         session.state.clone()
     } else {
         BrowserState::default()
     }
+}
+
+fn decode_jpeg_b64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes: Vec<u8> = input.bytes().filter(|&b| b != b'\r' && b != b'\n' && b != b' ').collect();
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks(4) {
+        if chunk.len() < 2 {
+            break;
+        }
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk.len() > 2 && chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk.len() > 3 && chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Captures a raw live JPEG frame over the persistent CDP WebSocket without running DOM extraction.
+/// Returns `Some((jpeg_bytes, current_url, is_loading))`.
+pub async fn capture_live_frame_jpeg() -> Option<(Vec<u8>, String, bool)> {
+    let mut guard = BROWSER_SESSION.try_lock().ok()?;
+    let session = guard.as_mut()?;
+    if !session.state.is_active {
+        return None;
+    }
+    let ws_url = session.ws_url.clone();
+    let shot = cdp_send_recv(
+        &ws_url,
+        &mut session.msg_id,
+        "Page.captureScreenshot",
+        json!({
+            "format": "jpeg",
+            "quality": 58,
+            "optimizeForSpeed": true
+        }),
+    )
+    .await
+    .ok()?;
+    let b64 = shot.get("data").and_then(|v| v.as_str())?;
+    let bytes = decode_jpeg_b64(b64)?;
+
+    // Lightweight URL + readyState probe (fast, no DOM walk)
+    let mut cur_url = session.state.url.clone();
+    let mut is_loading = false;
+    if let Ok(meta) = cdp_send_recv(
+        &ws_url,
+        &mut session.msg_id,
+        "Runtime.evaluate",
+        json!({
+            "expression": "({ u: location.href, r: document.readyState })",
+            "returnByValue": true
+        }),
+    )
+    .await
+    {
+        if let Some(v) = meta.get("result").and_then(|r| r.get("value")) {
+            if let Some(u) = v.get("u").and_then(|x| x.as_str()) {
+                if !u.is_empty() && !u.starts_with("chrome-error://") && u != "about:blank" {
+                    cur_url = u.to_string();
+                    session.state.url = cur_url.clone();
+                }
+            }
+            if let Some(r) = v.get("r").and_then(|x| x.as_str()) {
+                is_loading = r != "complete";
+            }
+        }
+    }
+    Some((bytes, cur_url, is_loading))
+}
+
+/// Instant non-blocking user click at exact viewport coordinates (no DOM scrape or sleep!).
+pub async fn browser_fast_click(x: i32, y: i32) -> Result<(), String> {
+    let settings = crate::storage::read_settings();
+    if !settings.is_browser_automation_enabled() {
+        return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let mut guard = BROWSER_SESSION.lock().await;
+    let session = guard.as_mut().ok_or_else(|| "Browser session not active".to_string())?;
+    let ws_url = session.ws_url.clone();
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchMouseEvent", json!({
+        "type": "mouseMoved", "x": x, "y": y
+    })).await;
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchMouseEvent", json!({
+        "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1
+    })).await;
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchMouseEvent", json!({
+        "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1
+    })).await;
+    session.state.last_action = format!("Clicked ({}, {})", x, y);
+    Ok(())
+}
+
+/// Instant native CDP mouseWheel scroll at exact viewport coordinates (works in nested containers!).
+pub async fn browser_wheel(x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
+    let settings = crate::storage::read_settings();
+    if !settings.is_browser_automation_enabled() {
+        return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let mut guard = BROWSER_SESSION.lock().await;
+    let session = guard.as_mut().ok_or_else(|| "Browser session not active".to_string())?;
+    let ws_url = session.ws_url.clone();
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchMouseEvent", json!({
+        "type": "mouseWheel",
+        "x": x,
+        "y": y,
+        "deltaX": dx,
+        "deltaY": dy
+    })).await;
+    Ok(())
+}
+
+/// Sends direct keyboard input or special key to the active browser page.
+pub async fn browser_send_key(key: &str, text: Option<&str>) -> Result<(), String> {
+    let settings = crate::storage::read_settings();
+    if !settings.is_browser_automation_enabled() {
+        return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let mut guard = BROWSER_SESSION.lock().await;
+    let session = guard.as_mut().ok_or_else(|| "Browser session not active".to_string())?;
+    let ws_url = session.ws_url.clone();
+
+    if let Some(t) = text {
+        if !t.is_empty() {
+            let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.insertText", json!({ "text": t })).await;
+            return Ok(());
+        }
+    }
+
+    let (vk, txt_opt): (i32, Option<&str>) = match key {
+        "Enter" => (13, Some("\r")),
+        "Backspace" => (8, None),
+        "Tab" => (9, Some("\t")),
+        "Escape" => (27, None),
+        "ArrowLeft" => (37, None),
+        "ArrowUp" => (38, None),
+        "ArrowRight" => (39, None),
+        "ArrowDown" => (40, None),
+        "Delete" => (46, None),
+        "Home" => (36, None),
+        "End" => (35, None),
+        "PageUp" => (33, None),
+        "PageDown" => (34, None),
+        " " => (32, Some(" ")),
+        _ => return Ok(()),
+    };
+    let mut down = json!({ "type": "keyDown", "key": key, "windowsVirtualKeyCode": vk });
+    let mut up = json!({ "type": "keyUp", "key": key, "windowsVirtualKeyCode": vk });
+    if let Some(ch) = txt_opt {
+        down["text"] = json!(ch);
+        down["unmodifiedText"] = json!(ch);
+        up["text"] = json!(ch);
+        up["unmodifiedText"] = json!(ch);
+    }
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchKeyEvent", down).await;
+    let _ = cdp_send_recv(&ws_url, &mut session.msg_id, "Input.dispatchKeyEvent", up).await;
+    Ok(())
 }
 
 /// Runs automated UI / E2E health and assertion checks on a target URL
@@ -1989,6 +2551,46 @@ pub async fn run_ui_e2e_test(raw_url: &str, checks: Option<&str>) -> Result<Stri
         }
     }
     Ok(report)
+}
+
+/// Navigate browser history back (delta = -1) or forward (delta = +1).
+pub async fn browser_history_step(delta: i32) -> Result<Option<String>, String> {
+    let settings = crate::storage::read_settings();
+    if !settings.is_browser_automation_enabled() {
+        return Err("Browser Automation is disabled in Settings > Features".to_string());
+    }
+    let mut guard = BROWSER_SESSION.lock().await;
+    let session = guard.as_mut().ok_or_else(|| "Browser session not active".to_string())?;
+    let ws_url = session.ws_url.clone();
+    let hist = cdp_send_recv(&ws_url, &mut session.msg_id, "Page.getNavigationHistory", json!({})).await?;
+    let cur_idx = hist.get("currentIndex").and_then(|v| v.as_i64()).unwrap_or(0);
+    let entries = hist.get("entries").and_then(|v| v.as_array()).ok_or_else(|| "No history entries".to_string())?;
+    let target_idx = cur_idx + delta as i64;
+    if target_idx < 0 || target_idx >= entries.len() as i64 {
+        return Ok(None);
+    }
+    let target_entry = &entries[target_idx as usize];
+    let Some(entry_id) = target_entry.get("id").and_then(|v| v.as_i64()) else {
+        return Ok(None);
+    };
+    let target_url = target_entry
+        .get("url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let _ = cdp_send_recv(
+        &ws_url,
+        &mut session.msg_id,
+        "Page.navigateToHistoryEntry",
+        json!({ "entryId": entry_id }),
+    ).await?;
+    // Give the page a brief window to commit & paint before returning
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    if !target_url.is_empty() {
+        session.state.url = target_url.clone();
+    }
+    session.state.last_action = if delta < 0 { "Back".to_string() } else { "Forward".to_string() };
+    Ok(Some(target_url))
 }
 
 /// Closes the active browser session and terminates process tree (preserving the static tiny profile)

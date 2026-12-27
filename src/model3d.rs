@@ -507,6 +507,8 @@ fn content_type_for_ext(ext: &str) -> &'static str {
         "ico" => "image/x-icon",
         "avif" => "image/avif",
         "tif" | "tiff" => "image/tiff",
+        "pdf" => "application/pdf",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         _ => "application/octet-stream",
     }
 }
@@ -526,12 +528,14 @@ pub async fn raw_exported_file_handler(Query(q): Query<HashMap<String, String>>)
     };
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let ctype = content_type_for_ext(ext);
-    Response::builder()
+    let mut b = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, ctype)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
-        .unwrap()
+        .header(header::CACHE_CONTROL, "no-store");
+    if ctype == "application/pdf" {
+        b = b.header(header::CONTENT_DISPOSITION, "inline");
+    }
+    b.body(Body::from(bytes)).unwrap()
 }
 
 pub async fn model3d_mesh_handler(

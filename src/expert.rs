@@ -194,6 +194,7 @@ where
                 let mut buffer = String::new();
                 let mut last_progress_ms = 0u64;
                 let mut last_usage: Option<serde_json::Value> = None;
+                let mut pending_utf8: Vec<u8> = Vec::new();
                 let mut stream = resp.bytes_stream();
 
                 while let Some(chunk_res) = stream.next().await {
@@ -201,7 +202,8 @@ where
                         return Err("Operation cancelled by user".to_string());
                     }
                     let chunk = chunk_res.map_err(|e| format!("Stream read error: {}", e))?;
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
+                    pending_utf8.extend_from_slice(&chunk);
+                    crate::decision::llm::drain_valid_utf8(&mut pending_utf8, &mut buffer);
 
                     while let Some(idx) = buffer.find('\n') {
                         let line = buffer[..idx].trim().to_string();

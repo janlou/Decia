@@ -258,10 +258,9 @@ pub async fn ctx_fetch_limit(
                                 .get("loaded_context_length")
                                 .or_else(|| e.get("max_context_length"))
                                 .and_then(serde_json::Value::as_i64);
-                            if lim.is_some() {
-                                return Some((model, lim.unwrap()));
+                            if let Some(val) = lim.filter(|&v| v > 0) {
+                                return Some((model, val));
                             }
-                            return Some((model, 0));
                         }
                     }
                 }
@@ -332,18 +331,21 @@ pub async fn ctx_fetch_limit(
                                 .and_then(serde_json::Value::as_i64)
                                 .unwrap_or(0);
                             let live_model = model.clone();
+                            let fallback = known_model_context_limit("alibaba-qwen", &model).unwrap_or(1_000_000);
                             return Some((
                                 live_model,
-                                if live_lim > 0 { live_lim } else { 1_000_000 },
+                                if live_lim > 0 { live_lim } else { fallback },
                             ));
                         }
                         /* model entry found but window field absent */
-                        return Some((model, 1_000_000));
+                        let fallback = known_model_context_limit("alibaba-qwen", &model).unwrap_or(1_000_000);
+                        return Some((model, fallback));
                     }
                 }
             }
-            /* No usable response: authoritative upstream limit for Qwen series */
-            Some((model, 1_000_000))
+            /* No usable response: use model-specific authoritative fallback */
+            let fallback = known_model_context_limit("alibaba-qwen", &model).unwrap_or(1_000_000);
+            Some((model, fallback))
         }
         "ollama" => {
             let model = p
@@ -431,34 +433,58 @@ pub async fn context_get(
         .build()
         .unwrap_or_else(|_| Client::new());
 
-    /* active LLM wins; fall back to the active decision model */
+    /* per-session LLM override wins if set & still exists; else global active LLM, then active decision */
     let plist = provider_list(&settings);
     let mut target: Option<(String, String, ProviderCfg)> = None; /* (provider, model, cfg) */
-    for role in ["active_llm", "active_decision"] {
-        for p in plist.iter() {
-            let on = match role {
-                "active_llm" => p.active_llm == Some(true),
-                _ => p.active_decision == Some(true) && p.active_llm != Some(true),
-            };
-            if !on {
-                continue;
-            }
-            let model = (if role == "active_llm" { &p.llm_model } else { &p.decision_model })
-                .clone()
-                .filter(|x| !x.trim().is_empty())
-                .map(|x| x.trim().to_string())
-                .unwrap_or_else(|| {
-                    if role == "active_llm" && p.id == "lmstudio" {
-                        "local-model".to_string() /* resolved from the LMStudio API below */
+    if !session.trim().is_empty() {
+        if let Some(raw_ov) = crate::sessions::get_session_llm_model(&session) {
+            let trimmed = raw_ov.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("primary") {
+                if let Some((pid, mdl)) = trimmed.split_once("::") {
+                    let mclean = mdl.trim();
+                    if let Some(p) = plist.iter().find(|p| p.id == pid) {
+                        let exists = p.llm_model.as_deref().map(str::trim) == Some(mclean)
+                            || p.advisor_model.as_deref().map(str::trim) == Some(mclean)
+                            || p.backup_llm_models.iter().any(|x| x.trim() == mclean);
+                        if exists {
+                            target = Some((p.id.clone(), mclean.to_string(), p.clone()));
+                        } else {
+                            crate::sessions::set_session_llm_model(&session, Some("primary".to_string()));
+                        }
                     } else {
-                        String::new()
+                        crate::sessions::set_session_llm_model(&session, Some("primary".to_string()));
                     }
-                });
-            target = Some((p.id.clone(), model, p.clone()));
-            break;
+                }
+            }
         }
-        if target.is_some() {
-            break;
+    }
+    if target.is_none() {
+        for role in ["active_llm", "active_decision"] {
+            for p in plist.iter() {
+                let on = match role {
+                    "active_llm" => p.active_llm == Some(true),
+                    _ => p.active_decision == Some(true) && p.active_llm != Some(true),
+                };
+                if !on {
+                    continue;
+                }
+                let model = (if role == "active_llm" { &p.llm_model } else { &p.decision_model })
+                    .clone()
+                    .filter(|x| !x.trim().is_empty())
+                    .map(|x| x.trim().to_string())
+                    .unwrap_or_else(|| {
+                        if role == "active_llm" && p.id == "lmstudio" {
+                            "local-model".to_string() /* resolved from the LMStudio API below */
+                        } else {
+                            String::new()
+                        }
+                    });
+                target = Some((p.id.clone(), model, p.clone()));
+                break;
+            }
+            if target.is_some() {
+                break;
+            }
         }
     }
 

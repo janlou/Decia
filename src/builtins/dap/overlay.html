@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --bg: rgba(13, 18, 30, 0.88);
+    --border: rgba(148, 163, 184, 0.24);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --kbd-bg: rgba(255, 255, 255, 0.10);
+    --kbd-border: rgba(255, 255, 255, 0.18);
+    --accent: #3b82f6;
+  }
+  [data-theme="light"] {
+    --bg: rgba(255, 255, 255, 0.92);
+    --border: rgba(15, 23, 42, 0.14);
+    --text: #0f172a;
+    --muted: #475569;
+    --kbd-bg: rgba(15, 23, 42, 0.06);
+    --kbd-border: rgba(15, 23, 42, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  }
+  .wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: 6px;
+  }
+  .card {
+    max-width: 396px;
+    min-width: 280px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 13px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .card.flash-action {
+    border-color: rgba(245, 158, 11, 0.85);
+    box-shadow: 0 10px 28px rgba(245, 158, 11, 0.28);
+  }
+  .card.flash-working {
+    border-color: rgba(239, 68, 68, 0.90);
+    box-shadow: 0 10px 28px rgba(239, 68, 68, 0.32);
+  }
+  .top-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent);
+    border: 1.5px solid rgba(255, 255, 255, 0.82);
+    box-shadow: 0 0 10px var(--accent);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.22); opacity: 0.72; }
+  }
+  .title {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .target-row {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 3px 7px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  [data-theme="light"] .target-row {
+    background: rgba(15, 23, 42, 0.04);
+    border-color: rgba(15, 23, 42, 0.08);
+  }
+  .target-row.show { display: flex; }
+  .target-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .target-name {
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+  }
+  .hints {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 10.5px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .hint-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--kbd-bg);
+    border: 1px solid var(--kbd-border);
+    color: var(--text);
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" id="card">
+    <div class="top-row">
+      <span class="dot" id="mainDot"></span>
+      <span class="title" id="mainTitle">Decia is controlling the screen at your command</span>
+    </div>
+    <div class="target-row" id="targetRow">
+      <span class="target-dot" id="targetDot"></span>
+      <span id="targetLabel">Target:</span>
+      <span class="target-name" id="targetName"></span>
+    </div>
+    <div class="hints" id="hints">
+      <div class="hint-line">
+        <span id="actLabel">Cancel current action:</span>
+        <kbd>Ctrl + Alt + X</kbd>
+      </div>
+      <div class="hint-line">
+        <span id="wrkLabel">Cancel full working:</span>
+        <kbd>Ctrl + Alt + Backspace</kbd>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const card = document.getElementById('card');
+const mainDot = document.getElementById('mainDot');
+const mainTitle = document.getElementById('mainTitle');
+const targetRow = document.getElementById('targetRow');
+const targetDot = document.getElementById('targetDot');
+const targetLabel = document.getElementById('targetLabel');
+const targetName = document.getElementById('targetName');
+const actLabel = document.getElementById('actLabel');
+const wrkLabel = document.getElementById('wrkLabel');
+
+let flashTimer = null;
+
+function applyLang(lang) {
+  const isFa = (lang || '').toLowerCase().startsWith('fa');
+  document.documentElement.setAttribute('dir', isFa ? 'rtl' : 'ltr');
+  document.documentElement.setAttribute('lang', isFa ? 'fa' : 'en');
+  if (isFa) {
+    mainTitle.textContent = 'دسیا به دستور شما در حال کنترل اسکرین هست';
+    targetLabel.textContent = 'سشن هدف:';
+    actLabel.textContent = 'لغو عملکرد فعلی:';
+    wrkLabel.textContent = 'لغو کامل ورکینگ:';
+  } else {
+    mainTitle.textContent = 'Decia is controlling the screen at your command';
+    targetLabel.textContent = 'Target session:';
+    actLabel.textContent = 'Cancel current action:';
+    wrkLabel.textContent = 'Cancel full working:';
+  }
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+}
+
+function flash(cls) {
+  card.classList.remove('flash-action', 'flash-working');
+  void card.offsetWidth;
+  card.classList.add(cls);
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => card.classList.remove('flash-action', 'flash-working'), 800);
+}
+
+function applyState(st) {
+  if (!st) return;
+  if (st.lang) applyLang(st.lang);
+  if (st.theme) applyTheme(st.theme);
+  const sessions = Array.isArray(st.sessions) ? st.sessions : [];
+  const target = sessions.find(s => s.session_id === st.target_session_id)
+    || sessions.find(s => s.is_target)
+    || sessions[sessions.length - 1];
+  const color = (target && target.color) ? target.color : '#3b82f6';
+  document.documentElement.style.setProperty('--accent', color);
+  mainDot.style.background = color;
+  mainDot.style.boxShadow = '0 0 10px ' + color;
+  card.style.borderColor = color + '66';
+  if (sessions.length >= 2 && target) {
+    targetRow.classList.add('show');
+    targetDot.style.background = color;
+    targetName.textContent = target.session_name || target.session_id;
+  } else {
+    targetRow.classList.remove('show');
+  }
+}
+
+fetch('/api/dap/status').then(r => r.json()).then(applyState).catch(() => {});
+
+function connect() {
+  // Use a separate origin hostname (localhost vs 127.0.0.1) so this persistent SSE
+  // never exhausts the main window's 6-connection HTTP/1.1 pool in WebView2.
+  const sseHost = (location.hostname === '127.0.0.1') ? 'localhost' : location.hostname;
+  const sseUrl = `${location.protocol}//${sseHost}:${location.port || '8787'}/api/dap/events`;
+  const es = new EventSource(sseUrl);
+  es.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.ev === 'dap_state') applyState(msg);
+      else if (msg.ev === 'dap_action_cancelled') flash('flash-action');
+      else if (msg.ev === 'dap_working_cancelled') flash('flash-working');
+    } catch (_) {}
+  };
+  es.onerror = () => {
+    es.close();
+    setTimeout(connect, 1200);
+  };
+}
+connect();
+</script>
+</body>
+</html>

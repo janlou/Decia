@@ -233,6 +233,17 @@ pub struct ProjectCreateReq {
     pub custom_path: Option<String>,
 }
 
+fn dir_created_at_ms(path: &std::path::Path) -> u64 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    let time = meta.created().or_else(|_| meta.modified()).ok();
+    match time.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+        Some(d) => d.as_millis() as u64,
+        None => 0,
+    }
+}
+
 pub async fn projects_list_handler() -> axum::Json<serde_json::Value> {
     let list = list_projects();
     let custom_map: std::collections::HashMap<String, String> = crate::db::list_custom_project_paths().into_iter().collect();
@@ -248,12 +259,14 @@ pub async fn projects_list_handler() -> axum::Json<serde_json::Value> {
             root.join(name)
         };
         let force_sem = force_sem_set.contains(name) || is_force_semantic_for_dir(&proj_path);
+        let created_at = dir_created_at_ms(&proj_path);
         meta_map.insert(
             name.clone(),
             serde_json::json!({
                 "external": is_ext,
                 "path": proj_path.to_string_lossy(),
-                "force_semantic": force_sem
+                "force_semantic": force_sem,
+                "created_at": created_at
             }),
         );
     }
@@ -300,6 +313,64 @@ pub async fn projects_create_handler(
         "project": safe,
         "path": dir.to_string_lossy(),
         "external": false
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct ProjectRenameReq {
+    pub old_name: String,
+    pub new_name: String,
+}
+
+pub async fn projects_rename_handler(
+    axum::Json(q): axum::Json<ProjectRenameReq>,
+) -> axum::Json<serde_json::Value> {
+    let old_name = q.old_name.trim().to_string();
+    let new_name = sanitize_project_name(&q.new_name);
+    if old_name.is_empty() || old_name == "global project" {
+        return axum::Json(serde_json::json!({
+            "ok": false,
+            "error": "Cannot rename the default global project"
+        }));
+    }
+    if new_name.is_empty() || new_name == "global project" {
+        return axum::Json(serde_json::json!({
+            "ok": false,
+            "error": "Invalid project name"
+        }));
+    }
+    if old_name == new_name {
+        return axum::Json(serde_json::json!({
+            "ok": true,
+            "project": new_name
+        }));
+    }
+    let existing = list_projects();
+    if existing.iter().any(|p| p.eq_ignore_ascii_case(&new_name)) {
+        return axum::Json(serde_json::json!({
+            "ok": false,
+            "error": "A project with this name already exists"
+        }));
+    }
+    let is_ext = crate::db::load_project_custom_path(&old_name).is_some();
+    if !is_ext {
+        let root = projects_dir();
+        let old_dir = root.join(&old_name);
+        let new_dir = root.join(&new_name);
+        if old_dir.exists() {
+            if let Err(e) = fs::rename(&old_dir, &new_dir) {
+                return axum::Json(serde_json::json!({
+                    "ok": false,
+                    "error": format!("Failed to rename project folder: {}", e)
+                }));
+            }
+        }
+    }
+    crate::db::rename_project_records(&old_name, &new_name);
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "old_name": old_name,
+        "project": new_name
     }))
 }
 
@@ -552,6 +623,64 @@ pub fn propose_or_commit_rule(project_dir: &std::path::Path, rule_text: &str) ->
     }
 }
 
+pub const MAX_ARCH_SUMMARY_CHARS: usize = 600;
+
+/// Extracts the `## Architecture Summary` section from DECIA.md.
+pub fn extract_architecture_summary(content: &str) -> String {
+    let mut in_section = false;
+    let mut lines = Vec::new();
+    for line in content.lines() {
+        let t = line.trim();
+        if t.eq_ignore_ascii_case("## Architecture Summary") {
+            in_section = true;
+            continue;
+        }
+        if in_section && t.starts_with("## ") {
+            break;
+        }
+        if in_section {
+            lines.push(line.trim_end());
+        }
+    }
+    lines.join("\n").trim().to_string()
+}
+
+/// Updates ONLY `## Architecture Summary` in DECIA.md (placed right after `# Project Memory`),
+/// leaving `## Guidelines & Rules` and `## Working Notes & Preferences` intact.
+pub fn update_architecture_summary_in_decia_md(project_dir: &std::path::Path, summary: &str) -> String {
+    let mem_file = project_dir.join("DECIA.md");
+    let content = fs::read_to_string(&mem_file).unwrap_or_default();
+    let mut clean: String = summary.trim().chars().take(MAX_ARCH_SUMMARY_CHARS).collect();
+    clean = clean.trim().to_string();
+    if clean.is_empty() {
+        return content;
+    }
+
+    let section_block = format!("## Architecture Summary\n{}", clean);
+
+    let new_content = if content.contains("## Architecture Summary") {
+        let parts: Vec<&str> = content.splitn(2, "## Architecture Summary").collect();
+        let after = parts[1];
+        if let Some(next_h_idx) = after.find("\n## ") {
+            let remainder = &after[next_h_idx..];
+            format!("{}{}\n{}", parts[0], section_block, remainder.trim_start_matches('\n'))
+        } else {
+            format!("{}{}\n", parts[0], section_block)
+        }
+    } else if content.trim().is_empty() {
+        format!("# Project Memory\n\n{}\n\n## Working Notes & Preferences\n", section_block)
+    } else if let Some(first_sub_idx) = content.find("\n## ") {
+        let header = content[..first_sub_idx].trim_end();
+        let rest = content[first_sub_idx..].trim_start_matches('\n');
+        format!("{}\n\n{}\n\n{}\n", header, section_block, rest.trim_end())
+    } else {
+        format!("{}\n\n{}\n", content.trim_end(), section_block)
+    };
+
+    let _ = fs::write(&mem_file, &new_content);
+    new_content
+}
+
 /// Extracts bullet lines from the `## Working Notes & Preferences` section of DECIA.md.
 pub fn extract_working_notes(content: &str) -> Vec<String> {
     let mut in_section = false;
@@ -676,6 +805,120 @@ pub fn append_rule_to_decia_md(project_dir: &std::path::Path, rule_text: &str) -
 /// DECIA.md guidelines, and project workspace file tree.
 /// Sharing this exact string across Planner, Expert Editor, and Synthesis calls
 /// guarantees maximum Prompt Cache Hit Rates across all LLM providers.
+fn extract_compact_symbols(path: &std::path::Path) -> Vec<String> {
+    let Ok(meta) = fs::metadata(path) else { return vec![]; };
+    if meta.len() > 120_000 {
+        return vec![];
+    }
+    let Ok(raw) = fs::read_to_string(path) else { return vec![]; };
+    let mut syms = Vec::new();
+    for line in raw.lines().take(250) {
+        let t = line.trim_start();
+        if t.starts_with("//") || t.starts_with('#') || t.starts_with("/*") || t.starts_with('*') {
+            continue;
+        }
+        let cleaned = t
+            .strip_prefix("pub async fn ").or_else(|| t.strip_prefix("pub fn "))
+            .or_else(|| t.strip_prefix("async fn ")).or_else(|| t.strip_prefix("fn "))
+            .or_else(|| t.strip_prefix("pub struct ")).or_else(|| t.strip_prefix("struct "))
+            .or_else(|| t.strip_prefix("pub enum ")).or_else(|| t.strip_prefix("enum "))
+            .or_else(|| t.strip_prefix("pub trait ")).or_else(|| t.strip_prefix("trait "))
+            .or_else(|| t.strip_prefix("export async function ")).or_else(|| t.strip_prefix("export function "))
+            .or_else(|| t.strip_prefix("async function ")).or_else(|| t.strip_prefix("function "))
+            .or_else(|| t.strip_prefix("export class ")).or_else(|| t.strip_prefix("class "))
+            .or_else(|| t.strip_prefix("def ")).or_else(|| t.strip_prefix("async def "));
+        if let Some(rest) = cleaned {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if name.len() >= 2 && !syms.contains(&name) {
+                syms.push(name);
+                if syms.len() >= 6 {
+                    break;
+                }
+            }
+        }
+    }
+    syms
+}
+
+fn collect_code_files_for_map(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    depth: usize,
+    out: &mut Vec<(String, Vec<String>)>,
+) {
+    if depth > 3 || out.len() >= 40 {
+        return;
+    }
+    for entry in read_sorted_entries(dir) {
+        if out.len() >= 40 {
+            break;
+        }
+        let p = entry.path();
+        if p.is_dir() {
+            collect_code_files_for_map(root, &p, depth + 1, out);
+        } else {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if matches!(ext.as_str(), "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "c" | "cpp" | "h" | "cs" | "rb" | "php" | "swift" | "kt") {
+                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                let syms = extract_compact_symbols(&p);
+                out.push((rel, syms));
+            }
+        }
+    }
+}
+
+pub fn build_repo_map(dir: &std::path::Path) -> String {
+    if !dir.is_dir() {
+        return String::new();
+    }
+    let mut stack_hints = Vec::new();
+    if let Ok(cargo) = fs::read_to_string(dir.join("Cargo.toml")) {
+        let name = cargo.lines().find(|l| l.trim_start().starts_with("name")).unwrap_or("").trim();
+        stack_hints.push(format!("Rust ({})", if name.is_empty() { "Cargo.toml" } else { name }));
+    }
+    if let Ok(pkg) = fs::read_to_string(dir.join("package.json")) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&pkg) {
+            let nm = v.get("name").and_then(|x| x.as_str()).unwrap_or("node");
+            let scripts: Vec<&str> = v.get("scripts").and_then(|s| s.as_object()).map(|o| o.keys().take(4).map(|k| k.as_str()).collect()).unwrap_or_default();
+            stack_hints.push(if scripts.is_empty() {
+                format!("JS/TS ({})", nm)
+            } else {
+                format!("JS/TS ({}; scripts: {})", nm, scripts.join(", "))
+            });
+        }
+    }
+    if dir.join("pyproject.toml").is_file() || dir.join("requirements.txt").is_file() {
+        stack_hints.push("Python".to_string());
+    }
+
+    let mut files = Vec::new();
+    collect_code_files_for_map(dir, dir, 0, &mut files);
+    if files.len() < 2 && stack_hints.is_empty() {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    if !stack_hints.is_empty() {
+        out.push_str(&format!("Stack: {}\n", stack_hints.join(" | ")));
+    }
+    for (rel, syms) in files {
+        let line = if syms.is_empty() {
+            format!("  {}\n", rel)
+        } else {
+            format!("  {}: {}\n", rel, syms.join(", "))
+        };
+        if out.len() + line.len() > 2400 {
+            out.push_str("  ...(more files; use code_search)\n");
+            break;
+        }
+        out.push_str(&line);
+    }
+    out.trim_end().to_string()
+}
+
 pub fn build_project_context_prefix(active_project: Option<(&str, &str)>) -> String {
     let mut out = String::new();
     if let Some((pname, ppath)) = active_project {
@@ -687,6 +930,10 @@ pub fn build_project_context_prefix(active_project: Option<(&str, &str)>) -> Str
             let tree = scan_workspace_tree(std::path::Path::new(ppath), 40);
             if !tree.is_empty() && tree != "(empty project directory)" {
                 out.push_str(&format!("\n[Project Workspace Files:\n{}\n]", tree));
+            }
+            let repo_map = build_repo_map(std::path::Path::new(ppath));
+            if !repo_map.is_empty() {
+                out.push_str(&format!("\n[Repo Map (use code_search before reading whole files):\n{}\n]", repo_map));
             }
         }
     }
@@ -988,8 +1235,8 @@ impl Drop for DreamRunningGuard {
     }
 }
 
-const DREAM_IDLE_MS: u64 = 90_000;          // Only dream after >= 90s of user idle
-const DREAM_COOLDOWN_MS: u64 = 30 * 60_000; // Minimum 30m between dreams per project
+const DREAM_IDLE_MS: u64 = 45_000;          // Only dream after >= 45s of user idle
+const DREAM_COOLDOWN_MS: u64 = 10 * 60_000; // Minimum 10m between dreams per project
 const MAX_WORKING_NOTES: usize = 15;        // Prevent memory bloat
 
 pub fn touch_user_activity() {
@@ -1079,7 +1326,9 @@ pub fn start_dreaming_engine() {
             if !is_system_idle(DREAM_IDLE_MS) {
                 continue;
             }
-            let _ = run_dream_cycle_once().await;
+            if let Err(e) = run_dream_cycle_once().await {
+                crate::storage::append_log("dreaming.log", &format!("cycle error: {}", e));
+            }
         }
     });
 }
@@ -1125,9 +1374,10 @@ async fn run_dream_cycle_once() -> Result<(), String> {
         break;
     }
 
-    let Some((_pname, proj_dir, newest_ms, plist)) = target else {
+    let Some((pname, proj_dir, newest_ms, plist)) = target else {
         return Ok(());
     };
+    crate::storage::append_log("dreaming.log", &format!("start project='{}' sessions={}", pname, plist.len()));
 
     DREAM_RUNNING.store(true, std::sync::atomic::Ordering::SeqCst);
     let _dream_guard = DreamRunningGuard;
@@ -1168,21 +1418,56 @@ async fn run_dream_cycle_once() -> Result<(), String> {
     }
 
     let content = fs::read_to_string(proj_dir.join("DECIA.md")).unwrap_or_default();
+    let current_summary = extract_architecture_summary(&content);
     let current_notes = extract_working_notes(&content);
     let notes_block = if current_notes.is_empty() {
         "(none)".to_string()
     } else {
         current_notes.iter().map(|n| format!("- {}", n)).collect::<Vec<_>>().join("\n")
     };
+    let summary_block = if current_summary.is_empty() {
+        "(empty)".to_string()
+    } else {
+        current_summary.clone()
+    };
+
+    let client = crate::storage::create_http_client_builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    // Optional Decision Model gate (zero output tokens): skip Dreaming LLM when summary exists and no meaningful change occurred
+    if !current_summary.is_empty() {
+        let settings = crate::storage::read_settings();
+        let engines = crate::providers::find_active_decision_engines(&settings);
+        if !engines.is_empty() && !crate::decision::planning::should_dream_update(&client, &engines, &current_summary, &digest).await {
+            write_dream_state(&proj_dir, &DreamState { last_dream_ms: now, last_seen_session_ms: newest_ms });
+            return Ok(());
+        }
+    }
+
+    let repo_map = build_repo_map(&proj_dir);
+    let map_block = if repo_map.is_empty() {
+        "(no source map)".to_string()
+    } else {
+        repo_map
+    };
 
     let prompt = format!(
-        "You are maintaining a project's concise Working Notes & Preferences (max {} items total).\n\
-         Review the current notes and recent session snippets.\n\
-         1. Prune any stale, duplicate, or low-value notes (`prune`: exact strings from current notes).\n\
-         2. Add at most 1-2 ultra-short, durable preferences/conventions (<= 12 words each) ONLY if clearly useful (`add`).\n\
-         Respond ONLY with valid JSON: {{\"prune\":[...],\"add\":[...]}}\n\n\
-         Current Working Notes:\n{}\n\nRecent Sessions:\n{}",
-        MAX_WORKING_NOTES, notes_block, digest
+        "You maintain a project's DECIA.md memory.\n\
+         1. Architecture Summary (max 550 chars, 4-6 ultra-short lines):\n\
+            - Capture ONLY high-level purpose, data flow, entry points, and build/test conventions.\n\
+            - DO NOT list file paths or symbol names (the live Repo Map already provides them).\n\
+            - Return \"summary\": null if Current Architecture Summary is still accurate; otherwise return the updated string (<= 550 chars).\n\
+         2. Working Notes & Preferences (max {} items total):\n\
+            - `prune`: exact stale/duplicate strings from Current Working Notes.\n\
+            - `add`: at most 1-2 durable conventions (<= 12 words each).\n\
+         Respond ONLY with valid JSON: {{\"summary\":string|null,\"prune\":[...],\"add\":[...]}}\n\n\
+         Current Architecture Summary:\n{}\n\n\
+         Live Repo Map (already injected separately):\n{}\n\n\
+         Current Working Notes:\n{}\n\n\
+         Recent Sessions:\n{}",
+        MAX_WORKING_NOTES, summary_block, map_block, notes_block, digest
     );
 
     // Abort if user became active while preparing
@@ -1190,14 +1475,10 @@ async fn run_dream_cycle_once() -> Result<(), String> {
         return Ok(());
     }
 
-    let client = crate::storage::create_http_client_builder()
-        .timeout(std::time::Duration::from_secs(25))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
     let body = serde_json::json!({
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 8192,
+        "max_tokens": 1024,
         "temperature": 0.1
     });
     let (ok, _st, resp_text) = if let Ok(r) = client
@@ -1238,6 +1519,8 @@ async fn run_dream_cycle_once() -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct DreamPlan {
         #[serde(default)]
+        summary: Option<String>,
+        #[serde(default)]
         prune: Vec<String>,
         #[serde(default)]
         add: Vec<String>,
@@ -1246,13 +1529,29 @@ async fn run_dream_cycle_once() -> Result<(), String> {
         return Ok(());
     };
 
+    // 0. Update Architecture Summary if provided and changed
+    let mut added_count = 0usize;
+    let mut pending_count = 0usize;
+    let mut summary_updated = false;
+    let mut pruned_count = 0usize;
+
+    if let Some(raw_sum) = plan.summary {
+        let clean_sum: String = raw_sum.trim().chars().take(MAX_ARCH_SUMMARY_CHARS).collect();
+        let clean_sum = clean_sum.trim().to_string();
+        if !clean_sum.is_empty() && clean_sum != current_summary {
+            update_architecture_summary_in_decia_md(&proj_dir, &clean_sum);
+            summary_updated = true;
+        }
+    }
+
     // 1. Prune stale/duplicate notes
     let mut updated_notes = current_notes.clone();
     if !plan.prune.is_empty() {
         updated_notes.retain(|n| {
             !plan.prune.iter().any(|p| p.trim().trim_start_matches("- ").eq_ignore_ascii_case(n.trim()))
         });
-        if updated_notes.len() != current_notes.len() {
+        pruned_count = current_notes.len().saturating_sub(updated_notes.len());
+        if pruned_count > 0 {
             update_working_notes_in_decia_md(&proj_dir, &updated_notes);
         }
     }
@@ -1261,93 +1560,175 @@ async fn run_dream_cycle_once() -> Result<(), String> {
     let room = MAX_WORKING_NOTES.saturating_sub(updated_notes.len());
     for raw_rule in plan.add.into_iter().take(room.min(2)) {
         let clean = raw_rule.trim().trim_start_matches("- ").trim().to_string();
-        if clean.len() < 5 || clean.len() > 140 {
+        let char_len = clean.chars().count();
+        if char_len < 5 || char_len > 140 {
             continue;
         }
         if updated_notes.iter().any(|n| n.eq_ignore_ascii_case(&clean)) {
             continue;
         }
-        propose_or_commit_rule(&proj_dir, &clean);
+        let (committed, _) = propose_or_commit_rule(&proj_dir, &clean);
+        if committed {
+            added_count += 1;
+        } else {
+            pending_count += 1;
+        }
     }
 
+    crate::storage::append_log(
+        "dreaming.log",
+        &format!(
+            "done project='{}' summary_updated={} pruned={} added={} pending={}",
+            pname, summary_updated, pruned_count, added_count, pending_count
+        ),
+    );
+
     Ok(())
+}
+
+fn is_ignored_tree_name(fname: &str) -> bool {
+    fname.starts_with('.')
+        || matches!(
+            fname,
+            "node_modules" | "target" | "__pycache__" | "dist" | "build" | "venv" | ".git" | "snapshots"
+        )
+}
+
+fn is_binary_ext(path: &std::path::Path) -> bool {
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    matches!(
+        ext.as_str(),
+        "exe" | "dll" | "so" | "dylib" | "bin" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4" | "mp3" | "zip" | "tar" | "gz" | "pdf"
+    )
+}
+
+fn read_sorted_entries(dir: &std::path::Path) -> Vec<fs::DirEntry> {
+    let Ok(entries) = fs::read_dir(dir) else { return vec![]; };
+    let mut list: Vec<fs::DirEntry> = entries
+        .flatten()
+        .filter(|e| !is_ignored_tree_name(&e.file_name().to_string_lossy()))
+        .collect();
+    list.sort_by_key(|e| (e.path().is_file(), e.file_name()));
+    list
+}
+
+fn format_omitted_summary(more_dirs: usize, more_files: usize) -> Option<String> {
+    match (more_dirs, more_files) {
+        (0, 0) => None,
+        (d, 0) => Some(format!("(+{} more folder{})", d, if d == 1 { "" } else { "s" })),
+        (0, f) => Some(format!("(+{} more file{})", f, if f == 1 { "" } else { "s" })),
+        (d, f) => Some(format!(
+            "(+{} more folder{}, {} more file{})",
+            d,
+            if d == 1 { "" } else { "s" },
+            f,
+            if f == 1 { "" } else { "s" }
+        )),
+    }
 }
 
 pub fn scan_workspace_tree(dir: &std::path::Path, max_items: usize) -> String {
     if !dir.is_dir() {
         return String::new();
     }
-    let mut out = Vec::new();
-    let mut count = 0;
-    scan_dir_recursive(dir, dir, 0, 3, &mut count, max_items, &mut out);
-    if out.is_empty() {
+    let root_entries = read_sorted_entries(dir);
+    if root_entries.is_empty() {
         return "(empty project directory)".to_string();
     }
-    if count > max_items {
-        out.push(format!("  [... and {} more files/dirs omitted]", count - max_items));
-    }
-    out.join("\n")
-}
 
-fn scan_dir_recursive(
-    root: &std::path::Path,
-    current: &std::path::Path,
-    depth: usize,
-    max_depth: usize,
-    count: &mut usize,
-    max_items: usize,
-    out: &mut Vec<String>,
-) {
-    if depth > max_depth {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(current) else { return; };
-    let mut sorted_entries: Vec<_> = entries.flatten().collect();
-    sorted_entries.sort_by_key(|e| (e.path().is_file(), e.file_name()));
+    let root_cap = max_items.min(25).max(8);
+    let sub_cap = 10usize;
+    let max_expanded_subs = 8usize;
 
-    for entry in sorted_entries {
+    let mut out = Vec::new();
+    let mut expanded_subs = 0usize;
+    let mut omitted_root_dirs = 0usize;
+    let mut omitted_root_files = 0usize;
+
+    for (idx, entry) in root_entries.iter().enumerate() {
         let path = entry.path();
         let fname = entry.file_name().to_string_lossy().to_string();
-
-        if fname.starts_with('.') {
-            continue;
-        }
-        if fname == "node_modules"
-            || fname == "target"
-            || fname == "__pycache__"
-            || fname == "dist"
-            || fname == "build"
-            || fname == "venv"
-            || fname == ".git"
-            || fname == "snapshots"
-        {
-            continue;
-        }
-
         let is_dir = path.is_dir();
-        let indent = "  ".repeat(depth + 1);
+
+        if idx >= root_cap {
+            if is_dir {
+                omitted_root_dirs += 1;
+            } else {
+                omitted_root_files += 1;
+            }
+            continue;
+        }
 
         if is_dir {
-            *count += 1;
-            if *count <= max_items {
-                out.push(format!("{}{}/", indent, fname));
+            let sub_entries = read_sorted_entries(&path);
+            if sub_entries.is_empty() {
+                out.push(format!("  {}/ (empty)", fname));
+                continue;
             }
-            scan_dir_recursive(root, &path, depth + 1, max_depth, count, max_items, out);
-        } else {
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-            let is_binary = matches!(ext.as_str(), "exe" | "dll" | "so" | "dylib" | "bin" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "mp4" | "mp3" | "zip" | "tar" | "gz" | "pdf");
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-
-            *count += 1;
-            if *count <= max_items {
-                if is_binary {
-                    out.push(format!("{}{}", indent, fname));
+            out.push(format!("  {}/", fname));
+            let mut sub_dir_names: Vec<String> = Vec::new();
+            let mut sub_dirs_omitted = 0usize;
+            let mut sub_files_omitted = 0usize;
+            let mut sub_files_shown = 0usize;
+            let allow_expand = expanded_subs < max_expanded_subs;
+            if allow_expand {
+                expanded_subs += 1;
+            }
+            for se in sub_entries {
+                let sp = se.path();
+                if sp.is_dir() {
+                    if allow_expand && sub_dir_names.len() < 8 {
+                        let dname = se.file_name().to_string_lossy().to_string();
+                        let mut inner_names: Vec<String> = read_sorted_entries(&sp)
+                            .into_iter()
+                            .take(6)
+                            .map(|ie| {
+                                let nm = ie.file_name().to_string_lossy().to_string();
+                                if ie.path().is_dir() { format!("{}/", nm) } else { nm }
+                            })
+                            .collect();
+                        if inner_names.is_empty() {
+                            sub_dir_names.push(format!("{}/", dname));
+                        } else {
+                            if read_sorted_entries(&sp).len() > 6 {
+                                inner_names.push("…".to_string());
+                            }
+                            sub_dir_names.push(format!("{}/ [{}]", dname, inner_names.join(", ")));
+                        }
+                    } else {
+                        sub_dirs_omitted += 1;
+                    }
+                } else if allow_expand && sub_files_shown < sub_cap {
+                    let sname = se.file_name().to_string_lossy().to_string();
+                    if is_binary_ext(&sp) {
+                        out.push(format!("    {}", sname));
+                    } else {
+                        let sz = se.metadata().map(|m| m.len()).unwrap_or(0);
+                        out.push(format!("    {} ({})", sname, format_file_size(sz)));
+                    }
+                    sub_files_shown += 1;
                 } else {
-                    out.push(format!("{}{} ({})", indent, fname, format_file_size(size)));
+                    sub_files_omitted += 1;
                 }
             }
+            if !sub_dir_names.is_empty() {
+                out.push(format!("    subdirs: {}", sub_dir_names.join(", ")));
+            }
+            if let Some(sum) = format_omitted_summary(sub_dirs_omitted, sub_files_omitted) {
+                out.push(format!("    {}", sum));
+            }
+        } else if is_binary_ext(&path) {
+            out.push(format!("  {}", fname));
+        } else {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            out.push(format!("  {} ({})", fname, format_file_size(size)));
         }
     }
+
+    if let Some(sum) = format_omitted_summary(omitted_root_dirs, omitted_root_files) {
+        out.push(format!("  {}", sum));
+    }
+    out.join("\n")
 }
 
 /// Checks if an explicit filename with an extension is mentioned in the user message or target path.

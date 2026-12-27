@@ -3,11 +3,13 @@ pub mod naming;
 pub mod browser_loop;
 pub mod subagent;
 pub mod state_card;
+pub mod batch;
 pub use attachments::*;
 pub use naming::*;
 pub use browser_loop::*;
 pub use subagent::*;
 pub use state_card::*;
+pub use batch::run_batch_steps;
 
 use std::fs;
 use axum::{response::Response, Json};
@@ -47,11 +49,19 @@ pub fn is_session_working(session_id: &str) -> bool {
 
 pub fn set_session_working(session_id: &str, working: bool) {
     if session_id.is_empty() { return; }
-    let mut s = active_sessions().lock().unwrap();
-    if working {
-        s.insert(session_id.to_string());
-    } else {
-        s.remove(session_id);
+    let overall = {
+        let mut s = active_sessions().lock().unwrap();
+        let was_working = !s.is_empty();
+        if working {
+            s.insert(session_id.to_string());
+        } else {
+            s.remove(session_id);
+        }
+        let is_working = !s.is_empty();
+        if was_working != is_working { Some(is_working) } else { None }
+    };
+    if let Some(is_working) = overall {
+        crate::platform::trigger_working_state_callback(is_working);
     }
 }
 
@@ -66,6 +76,7 @@ impl SessionWorkingGuard {
 }
 impl Drop for SessionWorkingGuard {
     fn drop(&mut self) {
+        crate::dap::clear_session_dap_active(&self.session_id);
         set_session_working(&self.session_id, false);
     }
 }
@@ -101,10 +112,14 @@ pub async fn agent_cmd(Json(q): Json<AgentQuery>) -> Json<serde_json::Value> {
     };
     let mut noop = |_: serde_json::Value| {};
     let cancel = register_cancel(&q.run_id);
+    if let Some(ref cf) = cancel {
+        crate::access::register_session_cancel(&s_id, cf.clone());
+    }
     // the JSON endpoint has no interactive skip — preclear waits for the verdict
     // HIST: session_id travels in — ctx resolution (previous listing) NEEDS it
-    let out = run_agent_flow(message, images, &mut noop, cancel, None, s_id).await;
+    let out = run_agent_flow(message, images, &mut noop, cancel, None, s_id.clone()).await;
     unregister_cancel(&q.run_id);
+    crate::access::unregister_session_cancel(&s_id);
     Json(out)
 }
 
@@ -125,28 +140,53 @@ pub async fn agent_cancel(Json(q): Json<CancelReq>) -> Json<serde_json::Value> {
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
             hit = true;
         }
-    } else {
-        // If run_id not provided, cancel all active flags
+    }
+
+    // Always try session-indexed cancel as well (essential for automation runs or stale run_ids!)
+    if let Some(sid) = q.session_id.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        if crate::access::cancel_session(sid) {
+            hit = true;
+        }
+        set_session_working(sid, false);
+        crate::dap::clear_session_dap_active(sid);
+        let prefix = format!("ask-{}-", sid);
+        let mut asks = crate::access::access_asks().lock().unwrap();
+        let keys: Vec<String> = asks.keys().filter(|k| k.starts_with(&prefix)).cloned().collect();
+        for k in keys {
+            if let Some(tx) = asks.remove(&k) {
+                let _ = tx.send("deny".to_string());
+            }
+        }
+        let cap_prefix = format!("cap_ask_{}_", sid);
+        let mut cap_asks = crate::access::capability_asks().lock().unwrap();
+        let ckeys: Vec<String> = cap_asks.keys().filter(|k| k.starts_with(&cap_prefix)).cloned().collect();
+        for k in ckeys {
+            if let Some(tx) = cap_asks.remove(&k) {
+                let _ = tx.send("dismiss".to_string());
+            }
+        }
+    } else if q.run_id.as_deref().map(str::trim).filter(|x| !x.is_empty()).is_none() {
+        // Neither run_id nor session_id provided: cancel all active flags
         let m = cancels().lock().unwrap();
         for (_, flag) in m.iter() {
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
             hit = true;
         }
-    }
-
-    // Clean up session working state if session_id is provided
-    if let Some(sid) = q.session_id.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
-        set_session_working(sid, false);
-    }
-
-    // Drain and cancel any pending access asks so blocked commands abort immediately
-    let mut asks = crate::access::access_asks().lock().unwrap();
-    for (_k, tx) in asks.drain() {
-        let _ = tx.send("deny".to_string());
-    }
-    let mut cap_asks = crate::access::capability_asks().lock().unwrap();
-    for (_k, tx) in cap_asks.drain() {
-        let _ = tx.send("dismiss".to_string());
+        drop(m);
+        if let Ok(sm) = crate::access::session_cancels().lock() {
+            for (_, flag) in sm.iter() {
+                flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                hit = true;
+            }
+        }
+        let mut asks = crate::access::access_asks().lock().unwrap();
+        for (_k, tx) in asks.drain() {
+            let _ = tx.send("deny".to_string());
+        }
+        let mut cap_asks = crate::access::capability_asks().lock().unwrap();
+        for (_k, tx) in cap_asks.drain() {
+            let _ = tx.send("dismiss".to_string());
+        }
     }
 
     Json(serde_json::json!({"ok": hit}))
@@ -164,6 +204,114 @@ pub async fn agent_skip(Json(q): Json<CancelReq>) -> Json<serde_json::Value> {
         }
     }
     Json(serde_json::json!({"ok": hit}))
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PendingTip {
+    pub id: String,
+    pub text: String,
+    pub ts: u64,
+}
+
+fn pending_tips_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<PendingTip>>> {
+    static PENDING_TIPS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<PendingTip>>>> = std::sync::OnceLock::new();
+    PENDING_TIPS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn drain_pending_tips(session_id: &str) -> Vec<PendingTip> {
+    if session_id.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut map = pending_tips_map().lock().unwrap_or_else(|e| e.into_inner());
+    map.remove(session_id).unwrap_or_default()
+}
+
+/// Appends a mid-run user tip to `session_id` and returns `(tip_id, pending_count)`.
+pub fn add_pending_tip(session_id: &str, text: &str) -> Option<(String, usize)> {
+    let sid = session_id.trim();
+    let clean = text.trim();
+    if sid.is_empty() || clean.is_empty() {
+        return None;
+    }
+    let mut map = pending_tips_map().lock().unwrap_or_else(|e| e.into_inner());
+    let list = map.entry(sid.to_string()).or_default();
+    let id = format!("tip_{}", crate::sessions::now_ms());
+    list.push(PendingTip {
+        id: id.clone(),
+        text: clean.to_string(),
+        ts: crate::sessions::now_ms(),
+    });
+    Some((id, list.len()))
+}
+
+#[derive(serde::Deserialize)]
+pub struct TipActionReq {
+    session_id: String,
+    action: String,
+    id: Option<String>,
+    text: Option<String>,
+}
+
+pub async fn agent_tip(Json(q): Json<TipActionReq>) -> Json<serde_json::Value> {
+    let sid = q.session_id.trim();
+    if sid.is_empty() {
+        return Json(serde_json::json!({ "ok": false, "error": "missing session_id" }));
+    }
+    let mut map = pending_tips_map().lock().unwrap_or_else(|e| e.into_inner());
+    let list = map.entry(sid.to_string()).or_default();
+    match q.action.as_str() {
+        "add" => {
+            let text = q.text.unwrap_or_default().trim().to_string();
+            if text.is_empty() {
+                return Json(serde_json::json!({ "ok": false, "error": "empty tip" }));
+            }
+            let id = q.id.unwrap_or_else(|| format!("tip_{}", crate::sessions::now_ms()));
+            list.push(PendingTip {
+                id: id.clone(),
+                text,
+                ts: crate::sessions::now_ms(),
+            });
+            Json(serde_json::json!({ "ok": true, "id": id, "count": list.len() }))
+        }
+        "add_if_dap" => {
+            if !crate::dap::is_session_dap_active(sid) {
+                return Json(serde_json::json!({ "ok": true, "added_as_tip": false }));
+            }
+            let text = q.text.unwrap_or_default().trim().to_string();
+            if text.is_empty() {
+                return Json(serde_json::json!({ "ok": false, "added_as_tip": false, "error": "empty tip" }));
+            }
+            let id = q.id.unwrap_or_else(|| format!("tip_{}", crate::sessions::now_ms()));
+            list.push(PendingTip {
+                id: id.clone(),
+                text,
+                ts: crate::sessions::now_ms(),
+            });
+            Json(serde_json::json!({ "ok": true, "added_as_tip": true, "id": id, "count": list.len() }))
+        }
+        "update" => {
+            let id = q.id.unwrap_or_default();
+            let text = q.text.unwrap_or_default().trim().to_string();
+            if let Some(item) = list.iter_mut().find(|t| t.id == id) {
+                if !text.is_empty() {
+                    item.text = text;
+                }
+                return Json(serde_json::json!({ "ok": true, "id": id }));
+            }
+            Json(serde_json::json!({ "ok": false, "error": "already_sent" }))
+        }
+        "remove" => {
+            let id = q.id.unwrap_or_default();
+            let before = list.len();
+            list.retain(|t| t.id != id);
+            Json(serde_json::json!({ "ok": list.len() < before, "id": id }))
+        }
+        "clear" => {
+            list.clear();
+            Json(serde_json::json!({ "ok": true }))
+        }
+        _ => Json(serde_json::json!({ "ok": false, "error": "unknown action" })),
+    }
 }
 
 /* Sessions, context, and history logic are now modularized in src/sessions.rs and src/context.rs */
@@ -232,6 +380,9 @@ pub async fn agent_cmd_stream(Json(q): Json<AgentQuery>) -> Response {
     let log_session = session_id.clone();
     let start_truncate_gen = crate::sessions::get_session_truncate_gen(&session_id);
     let cancel = register_cancel(&q.run_id);
+    if let Some(ref cf) = cancel {
+        crate::access::register_session_cancel(&session_id, cf.clone());
+    }
     let preclear_skip = register_skip(&q.run_id);
     tokio::spawn(async move {
         let _activity_guard = RunActivityGuard::enter();
@@ -268,6 +419,7 @@ pub async fn agent_cmd_stream(Json(q): Json<AgentQuery>) -> Response {
         let _was_cancelled = cancel_flag.as_ref().map_or(false, |c| c.load(std::sync::atomic::Ordering::Relaxed));
         unregister_cancel(&run_id);
         unregister_skip(&run_id);
+        crate::access::unregister_session_cancel(&session_id);
         if !log_session.is_empty() {
             let not_truncated = crate::sessions::get_session_truncate_gen(&log_session) == start_truncate_gen;
             let is_current = if !this_run_id.is_empty() {
@@ -485,6 +637,165 @@ fn finalize_remaining_subtasks(
 
 /// Execute one native tool call with access gate, Decision Maker Role 2 risk check,
 /// diff capture, and event emission.
+fn canonical_batch_group(exec_name: &str) -> &'static str {
+    match exec_name {
+        "read_file" | "list_files" | "list_dir" => "read",
+        "find_files" | "search_files" | "grep_search" => "find",
+        "delete_file" | "rename_file" | "copy_file" => "file",
+        "code_search" => "code_search",
+        "web_search" => "web_search",
+        "web_fetch" => "web_fetch",
+        _ => "",
+    }
+}
+
+fn extract_step_target_arg(exec_name: &str, args: &[String]) -> Option<String> {
+    if matches!(exec_name, "find_files" | "search_files" | "grep_search") {
+        args.get(1).or_else(|| args.first()).cloned()
+    } else {
+        args.first().cloned()
+    }
+}
+
+fn format_batch_step_label(tool: &str, args: &[String]) -> String {
+    if args.is_empty() {
+        tool.to_string()
+    } else {
+        let joined = args
+            .iter()
+            .map(|s| {
+                let trimmed = s.trim();
+                let short = if trimmed.contains('/') || trimmed.contains('\\') {
+                    std::path::Path::new(trimmed)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(trimmed)
+                } else {
+                    trimmed
+                };
+                short.chars().take(40).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        format!("{} {}", tool, joined)
+    }
+}
+
+fn format_batch_tool_outputs(outs: &[String]) -> String {
+    if outs.is_empty() {
+        return String::new();
+    }
+    if outs.len() == 1 {
+        return outs[0].chars().take(16000).collect();
+    }
+    let total_budget = 24_000usize;
+    let per_item = (total_budget / outs.len()).max(1_800);
+    let mut parts = Vec::with_capacity(outs.len());
+    for s in outs {
+        let len = s.chars().count();
+        if len > per_item {
+            let head: String = s.chars().take(per_item.saturating_sub(68)).collect();
+            parts.push(format!(
+                "{}\n...[truncated in batch ({} chars); call read with start_line/end_line]",
+                head, len
+            ));
+        } else {
+            parts.push(s.clone());
+        }
+    }
+    parts.join("\n---\n")
+}
+
+/// Strip ANSI color/cursor escape sequences and collapse only *exact* consecutive duplicate lines.
+/// Never drops unique lines, error details, or non-identical output.
+fn collapse_terminal_noise(input: &str) -> String {
+    if !input.contains('\x1b') && input.lines().count() < 4 {
+        return input.to_string();
+    }
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(c) = chars.next() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+                continue;
+            }
+        }
+        cleaned.push(ch);
+    }
+
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut prev: Option<&str> = None;
+    let mut repeat_count: usize = 0;
+
+    for line in cleaned.lines() {
+        if Some(line) == prev && !line.trim().is_empty() {
+            repeat_count += 1;
+        } else {
+            if repeat_count >= 2 {
+                out_lines.push(format!("... (previous line repeated {} more times)", repeat_count));
+            } else if repeat_count == 1 {
+                if let Some(p) = prev {
+                    out_lines.push(p.to_string());
+                }
+            }
+            out_lines.push(line.to_string());
+            prev = Some(line);
+            repeat_count = 0;
+        }
+    }
+    if repeat_count >= 2 {
+        out_lines.push(format!("... (previous line repeated {} more times)", repeat_count));
+    } else if repeat_count == 1 {
+        if let Some(p) = prev {
+            out_lines.push(p.to_string());
+        }
+    }
+    let mut res = out_lines.join("\n");
+    if input.ends_with('\n') {
+        res.push('\n');
+    }
+    res
+}
+
+fn is_terminal_like_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "shell" | "exec_command" | "run_command" | "terminal" | "bash" | "cmd" | "powershell" | "git"
+    )
+}
+
+/// Build a strict read_cache key bound to exact args AND the file's current mtime/size.
+/// Returns None if file metadata cannot be read (forcing a fresh uncached read).
+fn strict_read_cache_key(args: &[String]) -> Option<String> {
+    let path_str = args.first()?;
+    let resolved = crate::tools::resolve_target_path(path_str);
+    let meta = std::fs::metadata(&resolved).ok()?;
+    if meta.is_dir() {
+        return None;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let len = meta.len();
+    let range_suffix = args[1..].join("|");
+    Some(format!(
+        "{}|{}|mtime:{}|len:{}",
+        resolved.to_string_lossy().replace('\\', "/").to_lowercase(),
+        range_suffix,
+        mtime,
+        len
+    ))
+}
+
 async fn execute_single_native_tool(
     tc: &crate::decision::NativeToolCall,
     session_id: &str,
@@ -496,154 +807,240 @@ async fn execute_single_native_tool(
     ui_watch: bool,
     run_allow: &mut std::collections::HashSet<String>,
     run_noask: &mut std::collections::HashSet<String>,
+    read_cache: &mut std::collections::HashSet<String>,
     notes: &mut serde_json::Map<String, serde_json::Value>,
     emit: &mut impl FnMut(serde_json::Value),
     cancel: &(impl Fn() -> bool + Send + Sync),
 ) -> (String, Vec<String>, bool, String, Option<serde_json::Value>) {
-    let (exec_name, args) = crate::native_tools::tool_call_to_exec_args(&tc.name, &tc.arguments, session_proj);
-    let step_label = if args.is_empty() {
-        exec_name.clone()
-    } else {
-        format!("{} {}", exec_name, args.first().map(|s| s.chars().take(60).collect::<String>()).unwrap_or_default())
-    };
-    emit(serde_json::json!({ "ev": "step", "text": &step_label }));
-    emit(serde_json::json!({ "ev": "attempt", "n": 1, "tool": &exec_name, "args": &args }));
+    let items = crate::native_tools::tool_call_to_exec_args_list(&tc.name, &tc.arguments, session_proj);
+    let is_batch = items.len() > 1;
+    let mut first_exec_name = String::new();
+    let mut first_args: Vec<String> = Vec::new();
+    let mut all_ok = true;
+    let mut combined_outs: Vec<String> = Vec::with_capacity(items.len());
+    let mut last_diff_obj: Option<serde_json::Value> = None;
+    let mut collected_images: Vec<serde_json::Value> = Vec::new();
 
-    let var_base = if session_proj.is_empty() { None } else { Some(session_proj.to_string()) };
-    match crate::access::access_gate(&exec_name, &args, &var_base, session_id, ui_watch, run_allow, run_noask, notes, emit).await {
-        crate::access::AccessVerdict::Proceed => {}
-        crate::access::AccessVerdict::Blocked(reason) => {
-            emit(serde_json::json!({ "ev": "result", "ok": false, "out": &reason }));
-            return (exec_name, args, false, reason, None);
-        }
+    if is_batch {
+        let batch_tool = items[0].0.clone();
+        let batch_args: Vec<String> = items
+            .iter()
+            .filter_map(|(en, a)| extract_step_target_arg(en, a))
+            .collect();
+        first_exec_name = batch_tool.clone();
+        first_args = batch_args.clone();
+        let step_label = format_batch_step_label(&batch_tool, &batch_args);
+        emit(serde_json::json!({ "ev": "step", "text": &step_label }));
+        emit(serde_json::json!({ "ev": "attempt", "n": 1, "tool": &batch_tool, "args": &batch_args }));
     }
 
-    // Decision Maker Role 2: Independent lightweight risk check for shell/destructive tools
-    if matches!(exec_name.as_str(), "run_terminal_command" | "delete_file") && !engines.is_empty() && !decision_fb.is_degraded() {
-        let target_input = args.first().map(String::as_str).unwrap_or("");
-        let llm_fb_eng = crate::providers::llm_as_decision_engine(settings);
-        let (is_risky, err_opt) = crate::decision::assess_command_risk_with_fallback(
-            &crate::storage::create_http_client(),
-            engines,
-            llm_fb_eng.as_ref(),
-            &exec_name,
-            target_input,
-            cancel,
-        ).await;
-        if let Some(err) = err_opt {
-            decision_fb.notify(&err, emit);
+    for (item_idx, (exec_name, args)) in items.into_iter().enumerate() {
+        if !is_batch && item_idx == 0 {
+            first_exec_name = exec_name.clone();
+            first_args = args.clone();
         }
-        if is_risky {
-            notes.insert("role2_risk_flagged".to_string(), serde_json::json!(target_input));
+        if !is_batch {
+            let step_label = if args.is_empty() {
+                exec_name.clone()
+            } else {
+                format!("{} {}", exec_name, args.first().map(|s| s.chars().take(60).collect::<String>()).unwrap_or_default())
+            };
+            emit(serde_json::json!({ "ev": "step", "text": &step_label }));
+            emit(serde_json::json!({ "ev": "attempt", "n": 1, "tool": &exec_name, "args": &args }));
         }
-    }
 
-    let res: Result<String, String> = if exec_name.starts_with("mcp:") {
-        crate::mcp::call_mcp_tool_by_name(&exec_name, &tc.arguments, session_id).await
-    } else if exec_name == "run_terminal_command" {
-        let cmd_str = args.first().map(String::as_str).unwrap_or("");
-        let cwd_opt = args.get(1).map(String::as_str);
-        crate::terminal::run_monitored_command(cmd_str, cwd_opt, session_id, &mut *emit, cancel).await
-    } else if exec_name == "web_search" {
-        let q = args.first().map(String::as_str).unwrap_or("");
-        match crate::access::check_capability_gate(session_id, "web_search", &mut *emit, cancel).await {
-            crate::access::CapabilityVerdict::Enabled => crate::tools::run_web_search(q).await,
-            crate::access::CapabilityVerdict::Dismissed => {
-                let search_url = format!("https://www.bing.com/search?q={}", crate::tools::url_percent_encode(q));
-                if let Some(b_res) = dispatch_browser_tool("browser_navigate", &[search_url]).await {
-                    b_res
+        let var_base = if session_proj.is_empty() { None } else { Some(session_proj.to_string()) };
+        let gate_verdict = if exec_name.starts_with("mcp:") {
+            crate::access::access_gate_mcp(&exec_name, &tc.arguments, session_id, ui_watch, run_allow, run_noask, notes, emit).await
+        } else {
+            crate::access::access_gate(&exec_name, &args, &var_base, session_id, ui_watch, run_allow, run_noask, notes, emit).await
+        };
+        match gate_verdict {
+            crate::access::AccessVerdict::Proceed => {}
+            crate::access::AccessVerdict::Blocked(reason) => {
+                if !is_batch {
+                    emit(serde_json::json!({ "ev": "result", "ok": false, "out": &reason }));
+                }
+                all_ok = false;
+                combined_outs.push(reason);
+                continue;
+            }
+        }
+
+        // Decision Maker Role 2: Independent lightweight risk check for shell/destructive tools
+        if matches!(exec_name.as_str(), "run_terminal_command" | "delete_file") && !engines.is_empty() && !decision_fb.is_degraded() {
+            let target_input = args.first().map(String::as_str).unwrap_or("");
+            let llm_fb_eng = crate::providers::llm_as_decision_engine(settings);
+            let (is_risky, err_opt) = crate::decision::assess_command_risk_with_fallback(
+                &crate::storage::create_http_client(),
+                engines,
+                llm_fb_eng.as_ref(),
+                &exec_name,
+                target_input,
+                cancel,
+            ).await;
+            if let Some(err) = err_opt {
+                decision_fb.notify(&err, emit);
+            }
+            if is_risky {
+                notes.insert("role2_risk_flagged".to_string(), serde_json::json!(target_input));
+            }
+        }
+
+        let res: Result<String, String> = if exec_name.starts_with("mcp:") {
+            crate::mcp::call_mcp_tool_by_name(&exec_name, &tc.arguments, session_id).await
+        } else if exec_name == "run_terminal_command" {
+            let cmd_str = args.first().map(String::as_str).unwrap_or("");
+            let cwd_opt = args.get(1).map(String::as_str);
+            crate::terminal::run_monitored_command(cmd_str, cwd_opt, session_id, &mut *emit, cancel).await
+        } else if exec_name == "web_search" {
+            let q = args.first().map(String::as_str).unwrap_or("");
+            match crate::access::check_capability_gate(session_id, "web_search", &mut *emit, cancel).await {
+                crate::access::CapabilityVerdict::Enabled => crate::tools::run_web_search(q).await,
+                crate::access::CapabilityVerdict::Dismissed => {
+                    let search_url = format!("https://www.bing.com/search?q={}", crate::tools::url_percent_encode(q));
+                    if let Some(b_res) = dispatch_browser_tool("browser_navigate", &[search_url]).await {
+                        b_res
+                    } else {
+                        crate::tools::run_web_search(q).await
+                    }
+                }
+            }
+        } else if exec_name == "web_fetch" {
+            let u = args.first().map(String::as_str).unwrap_or("");
+            crate::tools::run_web_fetch(u).await
+        } else if exec_name == "advisor" {
+            let q = args.first().map(String::as_str).unwrap_or("");
+            run_advisor_consult(q, session_id, advisor_uses, &mut *emit).await
+        } else if exec_name == "decision" {
+            let st = args.first().map(String::as_str).unwrap_or("");
+            let instr = args.get(1).map(String::as_str).unwrap_or("");
+            let crit = args.get(2).map(String::as_str).unwrap_or("");
+            run_decision_consult(st, instr, crit).await
+        } else if exec_name == "batch" {
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            run_batch_steps(
+                raw_json,
+                session_proj,
+                session_id,
+                ui_watch,
+                emit,
+                cancel,
+                notes,
+                run_allow,
+                run_noask,
+                &var_base,
+            ).await
+        } else if let Some(b_res) = dispatch_browser_tool(&exec_name, &args).await {
+            b_res
+        } else {
+            crate::tools::exec_tool(&exec_name, &args, session_id)
+        };
+
+        let (ok, mut out_str) = match res {
+            Ok(o) => (true, o),
+            Err(e) => (false, e),
+        };
+
+        if ok && out_str.starts_with("IMAGE_FILE|") {
+            let parts: Vec<&str> = out_str.splitn(4, '|').collect();
+            if parts.len() == 4 {
+                let img_path = parts[1].to_string();
+                let img_size = parts[2].to_string();
+                let data_url = parts[3].to_string();
+                out_str = format!("Loaded image '{}' ({} bytes) for visual inspection.", img_path, img_size);
+                collected_images.push(serde_json::json!({ "path": img_path, "url": data_url }));
+            }
+        }
+
+        // Automatic Post-Edit Diagnostics / Compiler Feedback (when edit_file/write_file succeeds)
+        if ok && matches!(exec_name.as_str(), "edit_file" | "write_file") && settings.is_auto_healing_enabled() {
+            let edited_arg = args.first().cloned().unwrap_or_default();
+            let root_path = if !session_proj.is_empty() {
+                std::path::PathBuf::from(session_proj)
+            } else {
+                std::path::Path::new(&edited_arg)
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| std::path::PathBuf::from("."))
+            };
+            let edited_pb = if edited_arg.is_empty() {
+                None
+            } else {
+                Some(std::path::PathBuf::from(&edited_arg))
+            };
+            if let Ok(Some((desc, diag_ok, diag_out))) = tokio::task::spawn_blocking(move || {
+                let cmd = crate::autoheal::detect_fast_diagnostics_command(&root_path, edited_pb.as_deref())?;
+                let (d_ok, d_out) = crate::autoheal::execute_verification(&cmd, &root_path);
+                Some((cmd.desc, d_ok, d_out))
+            }).await {
+                if diag_ok {
+                    out_str.push_str(&format!("\n\n[Auto-Diagnostics PASSED: {}]", desc));
                 } else {
-                    crate::tools::run_web_search(q).await
+                    let clipped: String = diag_out.trim().chars().take(900).collect();
+                    out_str.push_str(&format!(
+                        "\n\n[Auto-Diagnostics ERRORS ({}) — fix these before finishing:\n{}]",
+                        desc, clipped
+                    ));
                 }
             }
         }
-    } else if exec_name == "web_fetch" {
-        let u = args.first().map(String::as_str).unwrap_or("");
-        crate::tools::run_web_fetch(u).await
-    } else if exec_name == "advisor" {
-        let q = args.first().map(String::as_str).unwrap_or("");
-        run_advisor_consult(q, session_id, advisor_uses, &mut *emit).await
-    } else if let Some(b_res) = dispatch_browser_tool(&exec_name, &args).await {
-        b_res
-    } else {
-        crate::tools::exec_tool(&exec_name, &args, session_id)
-    };
 
-    let (ok, mut out_str) = match res {
-        Ok(o) => (true, o),
-        Err(e) => (false, e),
-    };
-
-    let mut image_attachment: Option<(String, String)> = None;
-    if ok && out_str.starts_with("IMAGE_FILE|") {
-        let parts: Vec<&str> = out_str.splitn(4, '|').collect();
-        if parts.len() == 4 {
-            let img_path = parts[1].to_string();
-            let img_size = parts[2].to_string();
-            let data_url = parts[3].to_string();
-            out_str = format!("Loaded image '{}' ({} bytes) for visual inspection.", img_path, img_size);
-            image_attachment = Some((img_path, data_url));
-        }
-    }
-
-    // Automatic Post-Edit Diagnostics / Compiler Feedback (when edit_file/write_file succeeds)
-    if ok && matches!(exec_name.as_str(), "edit_file" | "write_file") && settings.is_auto_healing_enabled() {
-        let edited_arg = args.first().cloned().unwrap_or_default();
-        let root_path = if !session_proj.is_empty() {
-            std::path::PathBuf::from(session_proj)
-        } else {
-            std::path::Path::new(&edited_arg)
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-        };
-        let edited_pb = if edited_arg.is_empty() {
-            None
-        } else {
-            Some(std::path::PathBuf::from(&edited_arg))
-        };
-        if let Ok(Some((desc, diag_ok, diag_out))) = tokio::task::spawn_blocking(move || {
-            let cmd = crate::autoheal::detect_fast_diagnostics_command(&root_path, edited_pb.as_deref())?;
-            let (d_ok, d_out) = crate::autoheal::execute_verification(&cmd, &root_path);
-            Some((cmd.desc, d_ok, d_out))
-        }).await {
-            if diag_ok {
-                out_str.push_str(&format!("\n\n[Auto-Diagnostics PASSED: {}]", desc));
-            } else {
-                let clipped: String = diag_out.trim().chars().take(900).collect();
-                out_str.push_str(&format!(
-                    "\n\n[Auto-Diagnostics ERRORS ({}) — fix these before finishing:\n{}]",
-                    desc, clipped
-                ));
+        if let Some(pos) = out_str.find("diff_id:") {
+            let did = out_str[pos + 8..].split(&[' ', ')', '}', ',', '\n', '\r'][..]).next().unwrap_or("").trim();
+            if !did.is_empty() {
+                if let Some(dp) = crate::sessions::get_diff_payload(did) {
+                    emit(serde_json::json!({ "ev": "file_diff", "diff": &dp }));
+                    last_diff_obj = Some(dp);
+                }
             }
         }
-    }
 
-    let mut diff_obj: Option<serde_json::Value> = None;
-    if let Some(pos) = out_str.find("diff_id:") {
-        let did = out_str[pos + 8..].split(&[' ', ')', '}', ',', '\n', '\r'][..]).next().unwrap_or("").trim();
-        if !did.is_empty() {
-            if let Some(dp) = crate::sessions::get_diff_payload(did) {
-                emit(serde_json::json!({ "ev": "file_diff", "diff": &dp }));
-                diff_obj = Some(dp);
+        if !is_batch {
+            emit(serde_json::json!({
+                "ev": "result",
+                "ok": ok,
+                "out": &out_str
+            }));
+        }
+
+        if !ok {
+            all_ok = false;
+        }
+        let mut msg_out = if is_terminal_like_tool(&exec_name) {
+            collapse_terminal_noise(&out_str)
+        } else {
+            out_str
+        };
+        if ok && exec_name == "read_file" && !msg_out.starts_with("Loaded image '") {
+            if let Some(rkey) = strict_read_cache_key(&args) {
+                if !read_cache.insert(rkey) {
+                    msg_out = "Already in context above (exact file & line range unchanged — reuse previous read output).".to_string();
+                }
             }
         }
+        combined_outs.push(msg_out);
     }
 
-    emit(serde_json::json!({
-        "ev": "result",
-        "ok": ok,
-        "out": &out_str
-    }));
-
-    if let Some((img_path, data_url)) = image_attachment {
-        notes.insert(
-            format!("__img_{}", tc.id),
-            serde_json::json!({ "path": img_path, "url": data_url }),
-        );
+    let joined_outs = format_batch_tool_outputs(&combined_outs);
+    if is_batch {
+        emit(serde_json::json!({
+            "ev": "result",
+            "ok": all_ok,
+            "out": &joined_outs
+        }));
     }
 
-    (exec_name, args, ok, out_str, diff_obj)
+    if !collected_images.is_empty() {
+        let img_val = if collected_images.len() == 1 {
+            collected_images.into_iter().next().unwrap()
+        } else {
+            serde_json::Value::Array(collected_images)
+        };
+        notes.insert(format!("__img_{}", tc.id), img_val);
+    }
+
+    (first_exec_name, first_args, all_ok, joined_outs, last_diff_obj)
 }
 
 fn compute_turn_abstract(user_msg: &str, model_abstract: Option<&str>) -> String {
@@ -776,7 +1173,94 @@ async fn run_native_tool_loop(
             serde_json::json!(parts)
         }
     };
-    let user_content = build_user_content(&user_msg);
+    let mut advisor_uses: usize = 0;
+    let advisor_active = crate::providers::find_active_advisor(settings).is_some()
+        && crate::providers::find_active_llm(settings).is_some();
+    let advisor_max = settings.advisor_max_uses();
+    let mut user_msg_for_llm = user_msg.clone();
+    let mut executor_advisor_mode = if engines.is_empty() || decision_fb.is_degraded() {
+        crate::sessions::AdvisorPromptMode::ExecutorManualFirst
+    } else {
+        crate::sessions::AdvisorPromptMode::ExecutorMidTaskOnly
+    };
+
+    if send_tools && resume_cp.is_none() && advisor_active && advisor_max > 0 {
+        if !engines.is_empty() && !decision_fb.is_degraded() {
+            let prev_assistant_reply = crate::sessions::last_assistant_reply(session_id);
+            let max_prev_chars = if let Some(pcfg) = crate::storage::provider_list(settings)
+                .into_iter()
+                .find(|p| p.active_decision == Some(true))
+            {
+                let dec_ctx_tokens = crate::context::ctx_fetch_limit(client, &pcfg)
+                    .await
+                    .map(|(_, n)| n.max(2_048) as usize)
+                    .unwrap_or(8_192);
+                // Reserve ~1,000 tokens for instructions/current user message/JSON framing.
+                dec_ctx_tokens.saturating_sub(1_000).saturating_mul(3).max(1_500)
+            } else {
+                20_000
+            };
+            emit(serde_json::json!({
+                "ev": "llm_phase",
+                "phase": "decision"
+            }));
+            let (verdict_opt, gate_err) = crate::decision::classify_needs_advisor_plan_decision_only(
+                client,
+                engines,
+                message,
+                prev_assistant_reply.as_deref(),
+                max_prev_chars,
+                &cancelled,
+            )
+            .await;
+            if let Some(err) = gate_err {
+                decision_fb.notify(&err, emit);
+            }
+            match verdict_opt {
+                Some(true) => {
+                    executor_advisor_mode = crate::sessions::AdvisorPromptMode::ExecutorMidTaskOnly;
+                    if !cancelled() {
+                        if let Ok(plan_txt) = run_advisor_initial_plan(
+                            message,
+                            &user_msg,
+                            &unified_sys,
+                            session_id,
+                            settings,
+                            &mut advisor_uses,
+                            &mut *emit,
+                        )
+                        .await
+                        {
+                            if !plan_txt.trim().is_empty() {
+                                user_msg_for_llm.push_str(&format!("\n\n{}", plan_txt.trim()));
+                            }
+                        }
+                    }
+                }
+                Some(false) => {
+                    executor_advisor_mode = crate::sessions::AdvisorPromptMode::ExecutorMidTaskOnly;
+                }
+                None => {
+                    // Decision errored or unavailable: never call main LLM as a separate classifier
+                    // (protects local KV cache and avoids extra latency). Hand control to the LLM itself.
+                    executor_advisor_mode = crate::sessions::AdvisorPromptMode::ExecutorManualFirst;
+                }
+            }
+        } else {
+            executor_advisor_mode = crate::sessions::AdvisorPromptMode::ExecutorManualFirst;
+        }
+    }
+
+    let advisor_rem = advisor_max.saturating_sub(advisor_uses);
+    let advisor_mode_opt = if advisor_active && advisor_rem > 0 {
+        Some(executor_advisor_mode)
+    } else {
+        None
+    };
+    let advisor_quota_opt = advisor_mode_opt.map(|m| (m, advisor_rem, advisor_max));
+    let unified_sys = crate::sessions::chat_system_text_with_project_ex(active_proj_ref, advisor_quota_opt);
+
+    let user_content = build_user_content(&user_msg_for_llm);
 
     let mut messages = vec![
         serde_json::json!({ "role": "system", "content": unified_sys }),
@@ -784,7 +1268,7 @@ async fn run_native_tool_loop(
     ];
 
     let tools_vec = if send_tools {
-        crate::native_tools::session_native_tools(session_id, settings)
+        crate::native_tools::session_native_tools_with_mode(session_id, settings, advisor_mode_opt)
     } else {
         Vec::new()
     };
@@ -798,9 +1282,8 @@ async fn run_native_tool_loop(
     } else {
         128_000
     };
-    let auto_compact_threshold = ((ctx_limit as f64) * 0.65).min(24_000.0) as usize;
+    let auto_compact_threshold = ((ctx_limit as f64) * 0.72) as usize;
 
-    let mut advisor_uses: usize = 0;
     let mut all_diffs: Vec<serde_json::Value> = Vec::new();
     let mut run_allow = std::collections::HashSet::new();
     let mut run_noask = std::collections::HashSet::new();
@@ -830,12 +1313,29 @@ async fn run_native_tool_loop(
     }
     let message = effective_message.as_str();
 
-    for _turn_idx in 0..20 {
-        // Automatic pre-overflow compaction: shrink older tool outputs (preserving tool_call_id pairing)
+    for _turn_idx in 0usize.. {
+        // Append-only prefix preservation: do NOT mutate earlier search/find tool outputs mid-loop,
+        // because mutating messages[2..protect_tail_from] invalidates provider KV/prompt prefix caches
+        // and can hide results the model still needs. Only run auto-compaction near the hard context limit.
         if messages.len() > 6 {
+            // Automatic pre-overflow compaction: shrink older tool outputs (preserving tool_call_id pairing)
             let est_msg_tokens: usize = messages
                 .iter()
-                .map(|m| m.to_string().len() / 3 + 4)
+                .map(|m| {
+                    if let Some(parts) = m.get("content").and_then(|c| c.as_array()) {
+                        let mut tok = 8usize;
+                        for p in parts {
+                            if p.get("type").and_then(|t| t.as_str()) == Some("image_url") {
+                                tok += 1000;
+                            } else {
+                                tok += p.to_string().len() / 3 + 4;
+                            }
+                        }
+                        tok
+                    } else {
+                        m.to_string().len() / 3 + 4
+                    }
+                })
                 .sum::<usize>()
                 + tools_tokens;
             if est_msg_tokens > auto_compact_threshold {
@@ -861,6 +1361,9 @@ async fn run_native_tool_loop(
                     }
                 }
                 if compacted_any {
+                    // Earlier read outputs may now be truncated in history; clear read_cache
+                    // so subsequent reads never falsely report "Already in context above".
+                    read_cache.clear();
                     emit(serde_json::json!({
                         "ev": "note",
                         "text": "Auto-compacted older tool outputs to preserve context budget."
@@ -869,6 +1372,9 @@ async fn run_native_tool_loop(
             }
         }
         if cancelled() {
+            // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+            let _ = drain_pending_tips(&session_id);
+            crate::dap::clear_session_dap_active(&session_id);
             finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
             return Ok(serde_json::json!({
                 "ok": false,
@@ -884,7 +1390,52 @@ async fn run_native_tool_loop(
                 "phase": phase
             }));
         };
-        let turn = match crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, &messages, tools_opt, Some(&mut emit_phase)).await {
+        // Cache-friendly escalating step nudges appended only to the outgoing request tail
+        // (never mutating system prompt or earlier history, preserving prompt cache hit rate).
+        let call_messages_owned: Option<Vec<serde_json::Value>> = if _turn_idx >= 15 {
+            let mut nudge = String::from("[Note: 15+ steps used. Wrap up soon and call finish with the final answer.");
+            if _turn_idx >= 20 {
+                nudge.push_str("\n20+ steps passed; complete the goal and finish promptly to save tokens.");
+            }
+            if _turn_idx >= 30 {
+                nudge.push_str("\n30+ steps reached. Finish immediately; if stuck on an unsolvable issue, briefly report the failure and current status to the user.");
+            }
+            nudge.push(']');
+            let mut cloned = messages.clone();
+            cloned.push(serde_json::json!({
+                "role": "user",
+                "content": nudge
+            }));
+            Some(cloned)
+        } else {
+            None
+        };
+        let call_messages: &[serde_json::Value] = call_messages_owned.as_deref().unwrap_or(&messages);
+        let turn_res = if let Some(ref cf) = cancel {
+            let cf_poll = cf.clone();
+            tokio::select! {
+                r = crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, call_messages, tools_opt, Some(&mut emit_phase)) => Some(r),
+                _ = async move {
+                    while !cf_poll.load(std::sync::atomic::Ordering::Relaxed) {
+                        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                    }
+                } => None,
+            }
+        } else {
+            Some(crate::decision::llm_chat_native_with_phase(client, url, auth.to_string(), model, call_messages, tools_opt, Some(&mut emit_phase)).await)
+        };
+        let Some(turn_outcome) = turn_res else {
+            let _ = drain_pending_tips(&session_id);
+            crate::dap::clear_session_dap_active(&session_id);
+            finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
+            return Ok(serde_json::json!({
+                "ok": false,
+                "interrupted": true,
+                "reply": crate::i18n::t(settings.resolve_lang(message), crate::i18n::Msg::CommandInterrupted),
+                "duration_ms": flow_start.elapsed().as_millis() as u64
+            }));
+        };
+        let turn = match turn_outcome {
             Ok(t) => t,
             Err(err_msg) => {
                 if !session_id.is_empty() {
@@ -1078,23 +1629,30 @@ async fn run_native_tool_loop(
                 }
             }
         } else if can_parallel {
+            let mut flat_items: Vec<(usize, String, Vec<String>)> = Vec::new();
+            for (tc_idx, tc) in non_finish_calls.iter().enumerate() {
+                for (exec_name, args) in crate::native_tools::tool_call_to_exec_args_list(&tc.name, &tc.arguments, session_proj) {
+                    flat_items.push((tc_idx, exec_name, args));
+                }
+            }
             // Sequential access gate pre-check first
             let var_base = if session_proj.is_empty() { None } else { Some(session_proj.to_string()) };
-            let mut gated_results: Vec<Option<String>> = Vec::with_capacity(non_finish_calls.len());
-            for tc in &non_finish_calls {
-                let (exec_name, args) = crate::native_tools::tool_call_to_exec_args(&tc.name, &tc.arguments, session_proj);
-                match crate::access::access_gate(&exec_name, &args, &var_base, session_id, ui_watch, &mut run_allow, &mut run_noask, &mut notes, emit).await {
+            let mut gated_results: Vec<Option<String>> = Vec::with_capacity(flat_items.len());
+            for (_tc_idx, exec_name, args) in &flat_items {
+                match crate::access::access_gate(exec_name, args, &var_base, session_id, ui_watch, &mut run_allow, &mut run_noask, &mut notes, emit).await {
                     crate::access::AccessVerdict::Proceed => gated_results.push(None),
                     crate::access::AccessVerdict::Blocked(reason) => gated_results.push(Some(reason)),
                 }
             }
-            let futs = non_finish_calls.iter().enumerate().map(|(i, tc)| {
+            let futs = flat_items.iter().enumerate().map(|(i, (tc_idx, exec_name, args))| {
                 let abort_opt = gated_results[i].clone();
-                let (exec_name, args) = crate::native_tools::tool_call_to_exec_args(&tc.name, &tc.arguments, session_proj);
+                let tc_idx = *tc_idx;
+                let exec_name = exec_name.clone();
+                let args = args.clone();
                 let sid = session_id.to_string();
                 async move {
                     if let Some(reason) = abort_opt {
-                        return (exec_name, args, false, reason);
+                        return (tc_idx, exec_name, args, false, reason);
                     }
                     let res = if exec_name == "web_search" {
                         crate::tools::run_web_search(args.first().map(String::as_str).unwrap_or("")).await
@@ -1104,15 +1662,21 @@ async fn run_native_tool_loop(
                         crate::tools::exec_tool(&exec_name, &args, &sid)
                     };
                     match res {
-                        Ok(o) => (exec_name, args, true, o),
-                        Err(e) => (exec_name, args, false, e),
+                        Ok(o) => (tc_idx, exec_name, args, true, o),
+                        Err(e) => (tc_idx, exec_name, args, false, e),
                     }
                 }
             });
             let results = futures_util::future::join_all(futs).await;
             let mut parallel_images: Vec<(String, String)> = Vec::new();
-            for (i, (exec_name, args, ok, mut out_str)) in results.into_iter().enumerate() {
-                let tc = non_finish_calls[i];
+            let mut per_tc_outputs: Vec<Vec<String>> = vec![Vec::new(); non_finish_calls.len()];
+            struct ParallelGroup {
+                key: String,
+                tool: String,
+                items: Vec<(Vec<String>, bool, String)>,
+            }
+            let mut groups: Vec<ParallelGroup> = Vec::new();
+            for (tc_idx, exec_name, args, ok, mut out_str) in results.into_iter() {
                 if ok && out_str.starts_with("IMAGE_FILE|") {
                     let parts: Vec<&str> = out_str.splitn(4, '|').collect();
                     if parts.len() == 4 {
@@ -1123,20 +1687,69 @@ async fn run_native_tool_loop(
                         parallel_images.push((img_path, data_url));
                     }
                 }
-                emit(serde_json::json!({ "ev": "step", "text": format!("{} {}", exec_name, args.first().cloned().unwrap_or_default()) }));
-                emit(serde_json::json!({ "ev": "attempt", "n": 1, "tool": &exec_name, "args": &args }));
-                emit(serde_json::json!({ "ev": "result", "ok": ok, "out": &out_str }));
-                let payload = serde_json::json!({ "ok": ok, "action": &exec_name, "tool": &exec_name, "args": &args, "reply": &out_str });
-                state_card.record_step(&exec_name, &args, ok, &out_str, None);
-                advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, &exec_name, &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
-                let mut msg_out = out_str;
+                let mut msg_out = if is_terminal_like_tool(&exec_name) {
+                    collapse_terminal_noise(&out_str)
+                } else {
+                    out_str.clone()
+                };
                 if ok && exec_name == "read_file" && !msg_out.starts_with("Loaded image '") {
-                    let rkey = args.join("|").replace('\\', "/").to_lowercase();
-                    if !read_cache.insert(rkey) {
-                        msg_out = "Already in context above (file unchanged — reuse previous read output).".to_string();
+                    if let Some(rkey) = strict_read_cache_key(&args) {
+                        if !read_cache.insert(rkey) {
+                            msg_out = "Already in context above (exact file & line range unchanged — reuse previous read output).".to_string();
+                        }
                     }
                 }
-                let truncated_out: String = msg_out.chars().take(12000).collect();
+                per_tc_outputs[tc_idx].push(msg_out);
+
+                let cgroup = canonical_batch_group(&exec_name);
+                let gkey = if !cgroup.is_empty() {
+                    format!("grp:{}", cgroup)
+                } else {
+                    format!("tc:{}:{}", tc_idx, exec_name)
+                };
+                if let Some(g) = groups.iter_mut().find(|g| g.key == gkey) {
+                    g.items.push((args, ok, out_str));
+                } else {
+                    groups.push(ParallelGroup {
+                        key: gkey,
+                        tool: exec_name,
+                        items: vec![(args, ok, out_str)],
+                    });
+                }
+            }
+            for g in groups {
+                let is_group_batch = g.items.len() > 1;
+                let group_args: Vec<String> = if is_group_batch {
+                    g.items
+                        .iter()
+                        .filter_map(|(a, _, _)| extract_step_target_arg(&g.tool, a))
+                        .collect()
+                } else {
+                    g.items[0].0.clone()
+                };
+                let group_ok = g.items.iter().all(|(_, ok, _)| *ok);
+                let group_out = g
+                    .items
+                    .iter()
+                    .map(|(_, _, out)| out.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n---\n");
+                let step_label = if is_group_batch {
+                    format_batch_step_label(&g.tool, &group_args)
+                } else if group_args.is_empty() {
+                    g.tool.clone()
+                } else {
+                    format!("{} {}", g.tool, group_args.first().cloned().unwrap_or_default())
+                };
+                emit(serde_json::json!({ "ev": "step", "text": &step_label }));
+                emit(serde_json::json!({ "ev": "attempt", "n": 1, "tool": &g.tool, "args": &group_args }));
+                emit(serde_json::json!({ "ev": "result", "ok": group_ok, "out": &group_out }));
+                let payload = serde_json::json!({ "ok": group_ok, "action": &g.tool, "tool": &g.tool, "args": &group_args, "reply": &group_out });
+                state_card.record_step(&g.tool, &group_args, group_ok, &group_out, None);
+                advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, &g.tool, &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
+            }
+            for (tc_idx, tc) in non_finish_calls.iter().enumerate() {
+                let truncated_out = format_batch_tool_outputs(&per_tc_outputs[tc_idx]);
                 messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": truncated_out }));
             }
             for (img_path, data_url) in parallel_images {
@@ -1149,8 +1762,18 @@ async fn run_native_tool_loop(
                 }));
             }
         } else {
-            for tc in &non_finish_calls {
+            let batch_len = non_finish_calls.len();
+            let mut batch_stopped_err: Option<String> = None;
+            for (tc_idx, tc) in non_finish_calls.iter().enumerate() {
                 if cancelled() { break; }
+                if let Some(ref err_tool) = batch_stopped_err {
+                    messages.push(serde_json::json!({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": format!("{{\"skipped\":true,\"reason\":\"batch stopped after error in {}\"}}", err_tool)
+                    }));
+                    continue;
+                }
                 if tc.name == "subagent" {
                     let role = tc.arguments.get("role").and_then(|v| v.as_str()).unwrap_or("Researcher").trim().to_string();
                     let task = tc.arguments.get("task").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -1162,13 +1785,20 @@ async fn run_native_tool_loop(
                     ).await;
                     let payload = serde_json::json!({ "ok": ok, "action": "subagent", "tool": "subagent", "args": [&role], "reply": &out_str });
                     advance_subtask_after_step(client, engines, !engines.is_empty(), settings, decision_fb, "subagent", &payload, &mut active_subtask, &mut remaining_subtasks, emit, &cancelled).await;
-                    let content_out: String = out_str.chars().take(12000).collect();
+                    let mut content_out: String = out_str.chars().take(12000).collect();
+                    if !ok && batch_len > 1 {
+                        let remaining = batch_len.saturating_sub(tc_idx + 1);
+                        if remaining > 0 {
+                            content_out.push_str(&format!("\n\n[Batch stopped: subagent failed; {} remaining call(s) skipped.]", remaining));
+                            batch_stopped_err = Some("subagent".to_string());
+                        }
+                    }
                     messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": content_out }));
                     continue;
                 }
                 let (exec_name, args, ok, out_str, diff_opt) = execute_single_native_tool(
                     tc, session_id, session_proj, settings, engines, decision_fb,
-                    &mut advisor_uses, ui_watch, &mut run_allow, &mut run_noask, &mut notes, emit, &cancelled,
+                    &mut advisor_uses, ui_watch, &mut run_allow, &mut run_noask, &mut read_cache, &mut notes, emit, &cancelled,
                 ).await;
                 if let Some(d_ref) = diff_opt.as_ref() {
                     let d = d_ref.clone();
@@ -1196,11 +1826,6 @@ async fn run_native_tool_loop(
                         let fnorm = fp.replace('\\', "/").to_lowercase();
                         read_cache.retain(|k: &String| !k.starts_with(&fnorm));
                     }
-                } else if ok && exec_name == "read_file" && !msg_out.starts_with("Loaded image '") {
-                    let rkey = args.join("|").replace('\\', "/").to_lowercase();
-                    if !read_cache.insert(rkey) {
-                        msg_out = "Already in context above (file unchanged — reuse previous read output).".to_string();
-                    }
                 } else if msg_out.chars().count() > 3500 && !engines.is_empty() && !decision_fb.is_degraded() {
                     let llm_fb = crate::providers::llm_as_decision_engine(settings);
                     let (trim, err_opt) = crate::decision::classify_output_trim_with_fallback(
@@ -1214,44 +1839,95 @@ async fn run_native_tool_loop(
                         msg_out = format!("{}\n... [trimmed {} chars by Output Trim Gate] ...\n{}", head, total_chars.saturating_sub(1200), tail);
                     }
                 }
-                let truncated_out: String = msg_out.chars().take(12000).collect();
+                let mut truncated_out: String = msg_out.chars().take(12000).collect();
+                if !ok && batch_len > 1 {
+                    let remaining = batch_len.saturating_sub(tc_idx + 1);
+                    if remaining > 0 {
+                        truncated_out.push_str(&format!("\n\n[Batch stopped: `{}` failed; {} remaining call(s) skipped.]", exec_name, remaining));
+                        batch_stopped_err = Some(exec_name.clone());
+                    }
+                }
                 messages.push(serde_json::json!({ "role": "tool", "tool_call_id": tc.id, "content": truncated_out }));
                 if let Some(img_val) = notes.remove(&img_key) {
-                    if let (Some(p), Some(u)) = (img_val.get("path").and_then(|v| v.as_str()), img_val.get("url").and_then(|v| v.as_str())) {
-                        messages.push(serde_json::json!({
-                            "role": "user",
-                            "content": [
-                                { "type": "text", "text": format!("[Visual inspection of image read by read: {}]", p) },
-                                { "type": "image_url", "image_url": { "url": u } }
-                            ]
-                        }));
+                    let imgs: Vec<&serde_json::Value> = if let Some(arr) = img_val.as_array() {
+                        arr.iter().collect()
+                    } else {
+                        vec![&img_val]
+                    };
+                    for iv in imgs {
+                        if let (Some(p), Some(u)) = (iv.get("path").and_then(|v| v.as_str()), iv.get("url").and_then(|v| v.as_str())) {
+                            messages.push(serde_json::json!({
+                                "role": "user",
+                                "content": [
+                                    { "type": "text", "text": format!("[Visual inspection of image read by read: {}]", p) },
+                                    { "type": "image_url", "image_url": { "url": u } }
+                                ]
+                            }));
+                        }
                     }
                 }
             }
         }
 
         if let Some(fin) = finish_call {
-            messages.push(serde_json::json!({
-                "role": "tool",
-                "tool_call_id": fin.id,
-                "content": "{\"ok\":true}"
-            }));
-            let fin_msg = fin.arguments.get("message").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let fin_abs = fin.arguments.get("abstract").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if !fin_abs.is_empty() {
-                final_abstract = Some(fin_abs);
+            if !non_finish_calls.is_empty() {
+                messages.push(serde_json::json!({
+                    "role": "tool",
+                    "tool_call_id": fin.id,
+                    "content": "{\"ok\":false,\"ignored\":\"finish cannot run inside a multi-tool batch; verify tool results first\"}"
+                }));
+            } else {
+                messages.push(serde_json::json!({
+                    "role": "tool",
+                    "tool_call_id": fin.id,
+                    "content": "{\"ok\":true}"
+                }));
+                let fin_msg = fin.arguments.get("message").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                let fin_abs = fin.arguments.get("abstract").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if !fin_abs.is_empty() {
+                    final_abstract = Some(fin_abs);
+                }
+                if !fin_msg.is_empty() {
+                    final_reply = fin_msg;
+                    break;
+                } else if !turn.content.trim().is_empty() {
+                    final_reply = turn.content;
+                    break;
+                }
             }
-            if !fin_msg.is_empty() {
-                final_reply = fin_msg;
-                break;
-            } else if !turn.content.trim().is_empty() {
-                final_reply = turn.content;
-                break;
+        }
+
+        // Inject any user mid-run tips once right after the completed tool outputs (cache-friendly).
+        let pending_tips = drain_pending_tips(session_id);
+        if !pending_tips.is_empty() {
+            for tip in pending_tips {
+                emit(serde_json::json!({
+                    "ev": "user_tip",
+                    "id": &tip.id,
+                    "text": &tip.text,
+                    "ts": crate::sessions::now_ms()
+                }));
+                messages.push(serde_json::json!({
+                    "role": "user",
+                    "content": format!("[User tip]: {}", tip.text)
+                }));
             }
         }
     }
 
+    // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+    let _ = drain_pending_tips(&session_id);
+    crate::dap::clear_session_dap_active(&session_id);
     finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
+
+    if cancelled() {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "interrupted": true,
+            "reply": crate::i18n::t(settings.resolve_lang(message), crate::i18n::Msg::CommandInterrupted),
+            "duration_ms": flow_start.elapsed().as_millis() as u64
+        }));
+    }
 
     // Guarantee a real final conclusion when tool calls (edits/writes/commands) ran up to the turn limit or returned empty text
     // Keep `tools_opt` identical to preserve Prompt Prefix Cache Hit Rate (avoids dropping cache from ~97% to ~2%).
@@ -1665,7 +2341,7 @@ pub async fn run_agent_flow(
             None
         };
         if let Some(cp) = cp_opt {
-            if let Some((pid, url, auth, model)) = crate::providers::find_active_llm(&settings) {
+            if let Some((pid, url, auth, model)) = crate::providers::find_llm_for_session(&settings, &session_id) {
                 let s_proj_name = crate::projects::session_project(&session_id);
                 let s_proj_path = crate::projects::session_project_path(&session_id);
                 let s_proj_str = s_proj_path.display().to_string();
@@ -1719,19 +2395,45 @@ pub async fn run_agent_flow(
     }
     crate::mcp::ensure_mcp_tools_cached(&settings).await;
 
-    // Decision Maker Role 5: Compaction Trigger before starting a heavy turn (>22k tokens)
+    // Decision Maker Role 5: Compaction Trigger before starting a heavy turn (>= 65% of model context limit)
     if !session_id.is_empty() && !engines.is_empty() && !cancelled() {
+        let pre_ctx_limit: usize = if let Some((pid, _, _, _)) = crate::providers::find_llm_for_session(&settings, &session_id) {
+            if let Some(pcfg) = crate::storage::provider_list(&settings).into_iter().find(|p| p.id == pid) {
+                crate::context::ctx_fetch_limit(&client, &pcfg)
+                    .await
+                    .map(|(_, n)| n.max(8_000) as usize)
+                    .unwrap_or(128_000)
+            } else {
+                128_000
+            }
+        } else {
+            128_000
+        };
+        let pre_compact_threshold = ((pre_ctx_limit as f64) * 0.65) as usize;
         let (est_tok, _) = crate::sessions::session_usage_est(&session_id, &message, &[]);
-        if est_tok >= 22_000 {
+        if est_tok >= pre_compact_threshold {
             let llm_fb = crate::providers::llm_as_decision_engine(&settings);
             let (do_compact, _) = crate::decision::should_trigger_compaction_with_fallback(
                 &client, &engines, llm_fb.as_ref(), &message, est_tok, &cancelled,
             ).await;
             if do_compact {
-                if crate::sessions::compact_session(&session_id, None).await.is_ok() {
+                emit(serde_json::json!({
+                    "ev": "compact_status",
+                    "phase": "starting",
+                    "auto": true
+                }));
+                emit(serde_json::json!({
+                    "ev": "compact_status",
+                    "phase": "running",
+                    "auto": true
+                }));
+                if let Ok(summary) = crate::sessions::compact_session_auto_before_turn(&session_id).await {
                     emit(serde_json::json!({
-                        "ev": "note",
-                        "text": "Auto-compacted older session history to reduce token usage."
+                        "ev": "compact_status",
+                        "phase": "done",
+                        "auto": true,
+                        "summary": summary,
+                        "notes": ""
                     }));
                 }
             }
@@ -1769,7 +2471,7 @@ pub async fn run_agent_flow(
     let _is_fa = settings.is_fa(&message);
 
     // Rule 1: Check if active_llm is configured. If not, immediately return error without contacting decision providers.
-    let maybe_llm = find_active_llm(&settings);
+    let maybe_llm = crate::providers::find_llm_for_session(&settings, &session_id);
     let (pid, url, auth, model) = match maybe_llm {
         Some(tuple) => tuple,
         None => {
@@ -1867,14 +2569,36 @@ pub async fn run_agent_flow(
             .collect();
         let mcp_names: Vec<String> = mcp_entries.iter().map(|(n, _)| n.clone()).collect();
 
+        // Restore any MCP tools previously used in this session across app restarts
+        if existing_sess_tools.is_none() && !is_fresh_session && !mcp_names.is_empty() && !session_id.is_empty() {
+            let db_lines = crate::db::read_session_lines(&session_id);
+            let mut restored_mcp: Vec<String> = Vec::new();
+            for qn in &mcp_names {
+                // qn is e.g. "mcp:decia-kroma:analyze"; match server prefix "mcp:decia-kroma:"
+                let srv_prefix = qn.rsplit_once(':').map(|(p, _)| format!("{}:", p)).unwrap_or_else(|| qn.clone());
+                if db_lines.iter().any(|ln| ln.contains(&srv_prefix)) {
+                    restored_mcp.push(qn.clone());
+                }
+            }
+            if !restored_mcp.is_empty() {
+                crate::sessions::record_session_tools(&session_id, &restored_mcp);
+            }
+        }
+
         let mut role1_needs_tools = true;
         if !engines.is_empty() && (is_fresh_session || !mcp_entries.is_empty()) && !decision_fb.is_degraded() {
             let llm_fb_eng = crate::providers::llm_as_decision_engine(&settings);
+            let classify_msg = if hist_recent.is_empty() {
+                message.clone()
+            } else {
+                let tail: Vec<&str> = hist_recent.iter().rev().take(2).rev().map(|s| s.as_str()).collect();
+                format!("{}\n[Recent context: {}]", message, tail.join(" | "))
+            };
             let (needs_t, matched_mcp, err_opt) = crate::decision::classify_session_start_and_mcp(
                 &client,
                 &engines,
                 llm_fb_eng.as_ref(),
-                &message,
+                &classify_msg,
                 is_fresh_session,
                 &mcp_entries,
                 &cancelled,
@@ -2599,6 +3323,9 @@ pub async fn run_agent_flow(
         }
 
         if remaining_subtasks.is_empty() {
+            // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+            let _ = drain_pending_tips(&session_id);
+            crate::dap::clear_session_dap_active(&session_id);
             finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
         }
 
@@ -2609,6 +3336,9 @@ pub async fn run_agent_flow(
                 })
             });
         if is_interrupted {
+            // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+            let _ = drain_pending_tips(&session_id);
+            crate::dap::clear_session_dap_active(&session_id);
             finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
             return serde_json::json!({
                 "action": "multi_step",
@@ -2692,6 +3422,9 @@ pub async fn run_agent_flow(
             &cancelled,
         ).await;
         if remaining_subtasks.is_empty() {
+            // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+            let _ = drain_pending_tips(&session_id);
+            crate::dap::clear_session_dap_active(&session_id);
             finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
         }
         single_payload
@@ -2918,6 +3651,9 @@ pub async fn run_agent_flow(
             }
         }
     }
+    // Discard any unconsumed mid-run tips when the turn loop exits so they never leak into future runs.
+    let _ = drain_pending_tips(&session_id);
+    crate::dap::clear_session_dap_active(&session_id);
     finalize_remaining_subtasks(&mut active_subtask, &mut remaining_subtasks, emit);
 
     if let Some(r) = payload.get("reply").and_then(serde_json::Value::as_str).map(|s| s.to_string()) {
@@ -3983,6 +4719,188 @@ Return ONLY the raw JSON object."#
     ])
 }
 
+async fn run_decision_consult(
+    state_str: &str,
+    instructions: &str,
+    criteria_raw: &str,
+) -> Result<String, String> {
+    let settings = read_settings();
+    let engines = crate::providers::find_active_decision_engines(&settings);
+    let Some(eng) = engines.first() else {
+        return Err("No active Decision model configured in Settings → Providers.".to_string());
+    };
+    let instr = instructions.trim();
+    if instr.is_empty() {
+        return Err("`instructions` is required for decision tool.".to_string());
+    }
+    let state_json = serde_json::json!({ "content": state_str.trim() });
+    let criteria_obj = if criteria_raw.trim().is_empty() {
+        None
+    } else {
+        serde_json::from_str::<serde_json::Value>(criteria_raw)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .filter(|m| !m.is_empty())
+    };
+    let questions_json = if let Some(criteria) = criteria_obj {
+        serde_json::json!({
+            "q": {
+                "type": "choice",
+                "instructions": instr,
+                "criteria": criteria
+            }
+        })
+    } else {
+        serde_json::json!({
+            "q": {
+                "type": "noul",
+                "instructions": instr
+            }
+        })
+    };
+    let client = crate::storage::create_http_client();
+    let resp = crate::decision::decide_once(&client, eng, &state_json, &questions_json).await?;
+    let ans = resp
+        .pointer("/answers/q")
+        .or_else(|| resp.get("q"));
+    if let Some(choice) = crate::decision::extract_choice(&resp, "q") {
+        let conf_pct = ans
+            .and_then(|a| a.get("confidence").and_then(|v| v.as_f64()))
+            .map(|c| if c <= 1.0 { (c * 100.0).round() } else { c.round() });
+        return Ok(match conf_pct {
+            Some(pct) => format!("choice={} ({}%)", choice, pct as i64),
+            None => format!("choice={}", choice),
+        });
+    }
+    if let Some(noul) = ans.and_then(|a| a.get("noul").and_then(|v| v.as_f64())) {
+        let pct = if noul <= 1.0 { (noul * 100.0).round() } else { noul.round() } as i64;
+        let label = if pct >= 50 { "yes" } else { "no" };
+        return Ok(format!("{} ({}%)", label, pct));
+    }
+    let fallback_raw = ans.unwrap_or(&resp).to_string();
+    let compact: String = fallback_raw.chars().take(120).collect();
+    Ok(compact)
+}
+
+async fn run_advisor_initial_plan(
+    raw_user_message: &str,
+    user_context_prompt: &str,
+    _system_context: &str,
+    _session_id: &str,
+    settings: &crate::storage::Settings,
+    uses_so_far: &mut usize,
+    emit: &mut impl FnMut(serde_json::Value),
+) -> Result<String, String> {
+    let max_uses = settings.advisor_max_uses();
+    if *uses_so_far >= max_uses {
+        return Err("Advisor limit reached".to_string());
+    }
+    let Some((pid, url, auth, model)) = crate::providers::find_active_advisor(settings) else {
+        return Err("No active Advisor model configured.".to_string());
+    };
+    *uses_so_far += 1;
+    let q_short: String = raw_user_message.trim().chars().take(120).collect();
+    emit(serde_json::json!({
+        "ev": "advisor_start",
+        "question": q_short,
+        "use_num": *uses_so_far,
+        "max_uses": max_uses,
+        "model": model
+    }));
+
+    let user_prompt = format!(
+        "[User Request & Context]:\n{}\n\nReturn a concise high-level roadmap (ordered steps and key considerations only; no tool list or code). Keep your entire reply under 250 words. Do NOT address the end user directly.",
+        user_context_prompt
+    );
+
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are a senior strategic Advisor giving a brief, high-level roadmap before a fast Executor LLM starts. Return only ordered steps and key decisions/edge cases — no tool schemas or tool calls. Keep your reply concise and under 250 words. Note: the Executor can consult you again mid-task if needed. Never address the end user directly."
+            },
+            { "role": "user", "content": user_prompt }
+        ],
+        "temperature": 0.2,
+        "max_tokens": settings.response_max_tokens().min(8192)
+    });
+    crate::model_caps::sanitize_payload_for_model(&pid, &model, &mut body);
+
+    let client = crate::storage::create_http_client();
+    let mut req = client
+        .post(&url)
+        .header("Authorization", auth)
+        .header("Content-Type", "application/json");
+    if url.contains("openrouter.ai") {
+        req = req
+            .header("HTTP-Referer", crate::providers::OR_REF)
+            .header("X-OpenRouter-Title", "Decia")
+            .header("X-Title", "Decia");
+    }
+
+    match tokio::time::timeout(std::time::Duration::from_secs(180), req.json(&body).send()).await {
+        Ok(Ok(r)) if r.status().is_success() => {
+            let v = r.json::<serde_json::Value>().await.unwrap_or_default();
+            let raw = v
+                .pointer("/choices/0/message/content")
+                .and_then(|c| c.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let cleaned = strip_think_tags(&raw);
+            emit(serde_json::json!({
+                "ev": "advisor_done",
+                "ok": true,
+                "model": model,
+                "use_num": *uses_so_far,
+                "max_uses": max_uses,
+                "summary": cleaned
+            }));
+            if cleaned.is_empty() {
+                Ok(String::new())
+            } else {
+                Ok(format!("[Advisor Initial Roadmap ({}/{})]:\n{}", *uses_so_far, max_uses, cleaned))
+            }
+        }
+        Ok(Ok(r)) => {
+            let st = r.status().as_u16();
+            emit(serde_json::json!({
+                "ev": "advisor_done",
+                "ok": false,
+                "model": model,
+                "use_num": *uses_so_far,
+                "max_uses": max_uses,
+                "summary": format!("HTTP {}", st)
+            }));
+            Err(format!("Advisor initial plan failed with HTTP {}", st))
+        }
+        Ok(Err(e)) => {
+            let msg = format!("network error: {}", e);
+            emit(serde_json::json!({
+                "ev": "advisor_done",
+                "ok": false,
+                "model": model,
+                "use_num": *uses_so_far,
+                "max_uses": max_uses,
+                "summary": msg.clone()
+            }));
+            Err(format!("Advisor initial plan failed: {}", msg))
+        }
+        Err(_) => {
+            emit(serde_json::json!({
+                "ev": "advisor_done",
+                "ok": false,
+                "model": model,
+                "use_num": *uses_so_far,
+                "max_uses": max_uses,
+                "summary": "timeout (180s)"
+            }));
+            Err("Advisor initial plan timed out (180s)".to_string())
+        }
+    }
+}
+
 async fn run_advisor_consult(
     question: &str,
     session_id: &str,
@@ -4028,7 +4946,7 @@ async fn run_advisor_consult(
         "messages": [
             {
                 "role": "system",
-                "content": "You are a senior strategic Advisor model. The fast Executor model consulted you mid-task on a difficult decision. Provide concise, actionable, high-precision guidance (under 500 words). Never output tool-call syntax or address the end user directly."
+                "content": "You are a senior strategic Advisor model. The fast Executor consulted you mid-task for guidance on a blocker or complex decision. Give brief, focused advice under 200 words. Never output tool-call syntax or address the end user directly."
             },
             { "role": "user", "content": user_prompt }
         ],
@@ -4049,7 +4967,7 @@ async fn run_advisor_consult(
             .header("X-Title", "Decia");
     }
 
-    match tokio::time::timeout(std::time::Duration::from_secs(60), req.json(&body).send()).await {
+    match tokio::time::timeout(std::time::Duration::from_secs(180), req.json(&body).send()).await {
         Ok(Ok(r)) if r.status().is_success() => {
             let v = r.json::<serde_json::Value>().await.unwrap_or_default();
             let raw = v
@@ -4059,14 +4977,13 @@ async fn run_advisor_consult(
                 .trim()
                 .to_string();
             let cleaned = strip_think_tags(&raw);
-            let preview: String = cleaned.chars().take(180).collect();
             emit(serde_json::json!({
                 "ev": "advisor_done",
                 "ok": true,
                 "model": model,
                 "use_num": *uses_so_far,
                 "max_uses": max_uses,
-                "summary": preview
+                "summary": cleaned
             }));
             if cleaned.is_empty() {
                 Ok("Advisor returned an empty response; proceed with best judgment.".to_string())
@@ -4236,7 +5153,7 @@ pub async fn run_agent_flow_once(
     // decision switch active, in list order (the first active one is primary,
     // later active ones form the fallback chain) — works for any provider added
     let engines = crate::providers::find_active_decision_engines(&settings);
-    let has_llm_fallback = find_active_llm(&settings).is_some();
+    let has_llm_fallback = crate::providers::find_llm_for_session(&settings, &session_id).is_some();
     if engines.is_empty() && !has_llm_fallback {
         return serde_json::json!({"ok": false, "reply": "No Decision or LLM provider configured — set an API key in Settings → Providers."});
     }
@@ -4526,7 +5443,7 @@ pub async fn run_agent_flow_once(
     }
 
     if action == "none" {
-        if find_active_llm(&settings).is_some() {
+        if crate::providers::find_llm_for_session(&settings, &session_id).is_some() {
             action = "chat".to_string();
         } else {
             let rep = crate::i18n::t(settings.resolve_lang(user_lang_msg), crate::i18n::Msg::NoToolAndNoLlm).to_string();
@@ -4572,7 +5489,7 @@ pub async fn run_agent_flow_once(
         if action.starts_with("mcp:") {
             let tool_name = action.strip_prefix("mcp:").unwrap_or(&action);
             let tool_info = crate::mcp::find_tool_info(&action);
-            let active_llm_cfg = find_active_llm(&settings);
+            let active_llm_cfg = crate::providers::find_llm_for_session(&settings, &session_id);
             let mut mcp_args = if let Some(ref ti) = tool_info {
                 crate::mcp::extract_mcp_arguments_smart(
                     &client,
@@ -4657,11 +5574,20 @@ pub async fn run_agent_flow_once(
             } else {
                 let retries = settings.agent_retries.unwrap_or(2).clamp(1, 5) as usize;
                 let mut attempts = 1;
+                let mut mcp_run_allow = std::collections::HashSet::new();
+                let mut mcp_run_noask = std::collections::HashSet::new();
                 emit(serde_json::json!({"ev": "tool_start", "tool": &action, "args": &args_vec}));
-                let mut res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await;
+                let mut res = match crate::access::access_gate_mcp(&action, &mcp_args, &session_id, true, &mut mcp_run_allow, &mut mcp_run_noask, &mut notes, emit).await {
+                    crate::access::AccessVerdict::Proceed => crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await,
+                    crate::access::AccessVerdict::Blocked(reason) => Err(reason),
+                };
 
                 while res.is_err() && attempts < retries {
                     let err_msg = res.unwrap_err();
+                    if err_msg.starts_with("Sandbox ") || err_msg.starts_with("Access denied") {
+                        res = Err(err_msg);
+                        break;
+                    }
                     emit(serde_json::json!({
                         "ev": "retry",
                         "attempt": attempts,
@@ -4685,7 +5611,10 @@ pub async fn run_agent_flow_once(
                     }
                     attempts += 1;
                     emit(serde_json::json!({"ev": "tool_start", "tool": &action, "args": &args_vec}));
-                    res = crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await;
+                    res = match crate::access::access_gate_mcp(&action, &mcp_args, &session_id, true, &mut mcp_run_allow, &mut mcp_run_noask, &mut notes, emit).await {
+                        crate::access::AccessVerdict::Proceed => crate::mcp::call_mcp_tool_by_name(&action, &mcp_args, &session_id).await,
+                        crate::access::AccessVerdict::Blocked(reason) => Err(reason),
+                    };
                 }
 
                 match res {
@@ -4820,7 +5749,7 @@ pub async fn run_agent_flow_once(
                     if attempts > 1 && (tried.contains(&key) || is_last_failed) {
                         // Already attempted and failed! Consult LLM or decide_and_resolve for a fresh alternative:
                         let mut alt_found = None;
-                        if let Some(llm_cfg) = find_active_llm(&settings) {
+                        if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                             let obs_str = observation.chars().take(300).collect::<String>();
                             if let Some(alt) = ask_llm_recovery(&client, user_lang_msg, spec.name, &[from_msg.clone()], &obs_str, llm_cfg, Some("run_terminal_command"), None).await {
                                 if !alt.is_empty() && !alt[0].trim().is_empty() && !tried.contains(&format!("{}|{}", spec.name, alt[0].trim())) {
@@ -4986,7 +5915,7 @@ pub async fn run_agent_flow_once(
                                     ctx_items.iter().map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone())).collect::<Vec<_>>().join(" | ")
                                 ))
                             };
-                            if let Some(llm_cfg) = find_active_llm(&settings) {
+                            if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                                 notes.insert(format!("shape_opinion_r{}", attempts), serde_json::json!("LLM second-opinion engaged for unresolved target shape"));
                                 emit(serde_json::json!({"ev": "llm_opinion", "n": attempts, "summary": "target unresolved — LLM second opinion with the previous listing as facts"}));
                                 let opinion_result = ask_llm_recovery(&client, message.trim(), spec.name, &args, &observation, llm_cfg, Some(spec.name), facts.as_deref()).await;
@@ -5189,7 +6118,7 @@ pub async fn run_agent_flow_once(
                 }
                 if attempts == 1 && !llm_preclear_asked {
                     llm_preclear_asked = true;
-                    if let Some(llm_cfg) = find_active_llm(&settings) {
+                    if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                         // skip-allowance: user setting (default ON) — when off,
                         // the gate always waits for the verdict (classic path).
                         // Without a registered skip flag (JSON endpoint) there is
@@ -5375,7 +6304,7 @@ pub async fn run_agent_flow_once(
                     if p.is_dir() || args[0].ends_with('/') || args[0].ends_with('\\') || args[0].is_empty() {
                         let mut resolved_file = crate::projects::infer_explicit_filename_in_dir(&args[0], &message);
                         if resolved_file.is_none() {
-                            if let Some(llm_cfg) = find_active_llm(&settings) {
+                            if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                                 if let Some(llm_name) = crate::decision::ask_llm_filename(&client, &message, &args[0], llm_cfg).await {
                                     resolved_file = Some(if args[0] == "." || args[0].is_empty() { llm_name } else { format!("{}/{}", args[0].trim_end_matches(['/', '\\']), llm_name) });
                                 }
@@ -5398,7 +6327,7 @@ pub async fn run_agent_flow_once(
                 let mut res0 = if skip_repeat {
                     Err(format!("Repeat of previously failed operation '{}' blocked. Choose a different command or parameter.", exec_name))
                 } else if should_run_expert {
-                    if let Some(llm_cfg) = find_active_llm(&settings) {
+                    if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                         let net_retries = settings.expert_network_retries.unwrap_or(2).clamp(1, 3) as usize;
                         let s_proj_name = crate::projects::session_project(&session_id);
                         let proj_ref = if !session_proj.is_empty() {
@@ -5478,6 +6407,25 @@ pub async fn run_agent_flow_once(
                     } else if exec_name == "advisor" {
                         let q = args.get(0).map(|s| s.as_str()).unwrap_or("");
                         run_advisor_consult(q, &session_id, &mut advisor_uses, &mut *emit).await
+                    } else if exec_name == "decision" {
+                        let st = args.get(0).map(|s| s.as_str()).unwrap_or("");
+                        let instr = args.get(1).map(|s| s.as_str()).unwrap_or("");
+                        let crit = args.get(2).map(|s| s.as_str()).unwrap_or("");
+                        run_decision_consult(st, instr, crit).await
+                    } else if exec_name == "batch" {
+                        let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+                        run_batch_steps(
+                            raw_json,
+                            &session_proj,
+                            &session_id,
+                            ui_watch,
+                            &mut *emit,
+                            &cancelled,
+                            &mut notes,
+                            &mut run_allow,
+                            &mut run_noask,
+                            &var_base,
+                        ).await
                     } else if let Some(b_res) = dispatch_browser_tool(exec_name, &args).await {
                         b_res
                     } else {
@@ -5518,6 +6466,25 @@ pub async fn run_agent_flow_once(
                 } else if exec_name == "advisor" {
                     let q = args.get(0).map(|s| s.as_str()).unwrap_or("");
                     run_advisor_consult(q, &session_id, &mut advisor_uses, &mut *emit).await
+                } else if exec_name == "decision" {
+                    let st = args.get(0).map(|s| s.as_str()).unwrap_or("");
+                    let instr = args.get(1).map(|s| s.as_str()).unwrap_or("");
+                    let crit = args.get(2).map(|s| s.as_str()).unwrap_or("");
+                    run_decision_consult(st, instr, crit).await
+                } else if exec_name == "batch" {
+                    let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+                    run_batch_steps(
+                        raw_json,
+                        &session_proj,
+                        &session_id,
+                        ui_watch,
+                        &mut *emit,
+                        &cancelled,
+                        &mut notes,
+                        &mut run_allow,
+                        &mut run_noask,
+                        &var_base,
+                    ).await
                 } else if let Some(b_res) = dispatch_browser_tool(exec_name, &args).await {
                     b_res
                 } else {
@@ -5527,7 +6494,7 @@ pub async fn run_agent_flow_once(
                 // Escalation: if mechanical edit failed and expert editor hasn't run yet, escalate immediately!
                 if exec_name == "edit_file" && res0.is_err() && !applied_expert {
                     if let Some(target_file) = args.first() {
-                        if let Some(llm_cfg) = find_active_llm(&settings) {
+                        if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                             let net_retries = settings.expert_network_retries.unwrap_or(2).clamp(1, 3) as usize;
                             let s_proj_name = crate::projects::session_project(&session_id);
                             let proj_ref = if !session_proj.is_empty() {
@@ -5741,7 +6708,7 @@ pub async fn run_agent_flow_once(
                     };
                     // ---- LLM second-opinion for execution failures (before recovery) ----
                     if attempts >= 1 && !llm_asked {
-                        if let Some(llm_cfg) = find_active_llm(&settings) {
+                        if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                             llm_asked = true;
                             let facts = if base_ok {
                                 let names = base_rows.iter().take(12).map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(" | ");
@@ -6028,7 +6995,7 @@ pub async fn run_agent_flow_once(
                 // ---- LLM second opinion: only once per run, only when configured,
                 // only when verify says INVALID, before retry/rethink ---------
                 if attempts >= 1 && !llm_asked {
-                    if let Some(llm_cfg) = find_active_llm(&settings) {
+                    if let Some(llm_cfg) = crate::providers::find_llm_for_session(&settings, &session_id) {
                         llm_asked = true;
                         let opinion_result = ask_llm_recovery(&client, user_lang_msg, action.as_str(), &args, &observation, llm_cfg, Some(action.as_str()), None).await;
                         match opinion_result {

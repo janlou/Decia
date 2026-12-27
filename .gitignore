@@ -19,6 +19,7 @@ sessions/
 projects/
 skills/
 models/
+logs/
 *.log
 
 # Local scripts

@@ -1,5 +1,52 @@
 use reqwest::Client;
 use futures_util::StreamExt;
+
+pub fn drain_valid_utf8(pending: &mut Vec<u8>, out: &mut String) {
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(s) => {
+                out.push_str(s);
+                pending.clear();
+                break;
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                if valid > 0 {
+                    if let Ok(s) = std::str::from_utf8(&pending[..valid]) {
+                        out.push_str(s);
+                    }
+                    pending.drain(..valid);
+                }
+                match e.error_len() {
+                    Some(bad_len) => {
+                        out.push('\u{FFFD}');
+                        pending.drain(..bad_len);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod utf8_tests {
+    use super::drain_valid_utf8;
+
+    #[test]
+    fn test_drain_valid_utf8_across_split_chunks() {
+        // Multi-byte UTF-8 sequence ("café €") split right in the middle of multi-byte characters
+        let full = "caf\u{00E9} \u{20AC} ok".as_bytes();
+        let mut pending = Vec::new();
+        let mut out = String::new();
+        for &b in full {
+            pending.push(b);
+            drain_valid_utf8(&mut pending, &mut out);
+        }
+        assert!(pending.is_empty());
+        assert_eq!(out, "caf\u{00E9} \u{20AC} ok");
+    }
+}
 pub fn chat_fail_last() -> &'static std::sync::Mutex<Option<String>> {
     static M: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
     M.get_or_init(|| std::sync::Mutex::new(None))
@@ -228,6 +275,7 @@ pub async fn llm_chat_with_sys(
             Ok(Ok(r)) if r.status().is_success() => {
                 let mut accumulated = String::new();
                 let mut buffer = String::new();
+                let mut pending_utf8: Vec<u8> = Vec::new();
                 let mut reasoning_accumulated = String::new();
                 let mut last_usage: Option<serde_json::Value> = None;
                 let mut stream = r.bytes_stream();
@@ -242,7 +290,8 @@ pub async fn llm_chat_with_sys(
                         Ok(c) => c,
                         Err(_) => break,
                     };
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
+                    pending_utf8.extend_from_slice(&chunk);
+                    drain_valid_utf8(&mut pending_utf8, &mut buffer);
 
                     while let Some(idx) = buffer.find('\n') {
                         let line = buffer[..idx].trim().to_string();
@@ -401,9 +450,8 @@ pub async fn llm_chat_with_sys(
                         continue;
                     }
                 }
-                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}\n", model, cause, message.chars().count(), ctx.len());
-                let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/decia_chat_err.log")
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}", model, cause, message.chars().count(), ctx.len());
+                crate::storage::append_log("decia_chat_err.log", &line);
                 *chat_fail_last().lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(format!("{}: {}", model, cause));
                 break;
@@ -415,9 +463,8 @@ pub async fn llm_chat_with_sys(
                     tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
                     continue;
                 }
-                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}\n", model, cause, message.chars().count(), ctx.len());
-                let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/decia_chat_err.log")
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}", model, cause, message.chars().count(), ctx.len());
+                crate::storage::append_log("decia_chat_err.log", &line);
                 *chat_fail_last().lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(format!("{}: {}", model, cause));
                 break;
@@ -429,9 +476,8 @@ pub async fn llm_chat_with_sys(
                     tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
                     continue;
                 }
-                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}\n", model, cause, message.chars().count(), ctx.len());
-                let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/decia_chat_err.log")
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+                let line = format!("chat fail: model={} cause={} msg_chars={} ctx_lines={}", model, cause, message.chars().count(), ctx.len());
+                crate::storage::append_log("decia_chat_err.log", &line);
                 *chat_fail_last().lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(format!("{}: {}", model, cause));
                 break;
@@ -694,6 +740,37 @@ where
             }
         }
 
+        // Explicit prompt caching breakpoint only for providers/models known to support Anthropic-style
+        // `cache_control` (Anthropic direct or Claude via OpenRouter). Leaves all other providers untouched.
+        let supports_explicit_cache_control = url.contains("anthropic.com")
+            || (url.contains("openrouter.ai") && model.to_lowercase().contains("claude"));
+        if supports_explicit_cache_control {
+            if let Some(msgs_arr) = body.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                if let Some(sys_msg) = msgs_arr
+                    .iter_mut()
+                    .find(|m| m.get("role").and_then(|r| r.as_str()) == Some("system"))
+                {
+                    if let Some(sys_txt) = sys_msg.get("content").and_then(|c| c.as_str()).map(|s| s.to_string()) {
+                        if !sys_txt.is_empty() {
+                            sys_msg["content"] = serde_json::json!([{
+                                "type": "text",
+                                "text": sys_txt,
+                                "cache_control": { "type": "ephemeral" }
+                            }]);
+                        }
+                    }
+                }
+            }
+            if let Some(tools_arr) = body.get_mut("tools").and_then(|v| v.as_array_mut()) {
+                if let Some(last_tool) = tools_arr.last_mut().and_then(|t| t.as_object_mut()) {
+                    last_tool.insert(
+                        "cache_control".to_string(),
+                        serde_json::json!({ "type": "ephemeral" }),
+                    );
+                }
+            }
+        }
+
         let is_dashscope = provider_id == "alibaba-qwen" || url.contains("dashscope") || url.contains("aliyuncs");
         if include_reasoning {
             if effort == "low" {
@@ -742,7 +819,7 @@ where
                 .header("X-OpenRouter-Categories", "personal-agent");
         }
 
-        match tokio::time::timeout(std::time::Duration::from_secs(60), req.json(&body).send()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(90), req.json(&body).send()).await {
             Ok(Ok(r)) if r.status().is_success() => {
                 let content_type = r.headers()
                     .get("content-type")
@@ -769,6 +846,7 @@ where
                     }
                 } else {
                     let mut buffer = String::new();
+                    let mut pending_utf8: Vec<u8> = Vec::new();
                     let mut stream = r.bytes_stream();
                     let mut stream_done = false;
                     let mut in_think_tag = false;
@@ -791,7 +869,8 @@ where
                         }
                         match tokio::time::timeout(std::time::Duration::from_secs(60), stream.next()).await {
                             Ok(Some(Ok(chunk))) => {
-                                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                                pending_utf8.extend_from_slice(&chunk);
+                                drain_valid_utf8(&mut pending_utf8, &mut buffer);
                                 while let Some(idx) = buffer.find('\n') {
                                     let line = buffer[..idx].to_string();
                                     buffer = buffer[idx + 1..].to_string();

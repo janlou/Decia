@@ -52,7 +52,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04' && (github.event_name == 'push' || !inputs.windows_only)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
 
       - name: Install Tauri CLI
         if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
@@ -85,6 +85,26 @@ jobs:
           }
           makensis "installer_nsis\installer.nsi"
 
+      - name: Generate SHA-256 Checksums
+        if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $patterns = @(
+            "target/Decia-Setup-*.exe",
+            "src-tauri/target/*/release/bundle/dmg/*.dmg",
+            "src-tauri/target/release/bundle/dmg/*.dmg",
+            "src-tauri/target/*/release/bundle/deb/*.deb",
+            "src-tauri/target/release/bundle/deb/*.deb",
+            "src-tauri/target/*/release/bundle/appimage/*.AppImage",
+            "src-tauri/target/release/bundle/appimage/*.AppImage"
+          )
+          foreach ($pat in $patterns) {
+            Get-ChildItem -Path $pat -ErrorAction SilentlyContinue | ForEach-Object {
+              $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+              "$hash  $($_.Name)" | Out-File -FilePath "$($_.FullName).sha256" -Encoding ascii -NoNewline
+            }
+          }
+
       - name: Upload Release Assets
         if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'
         uses: softprops/action-gh-release@v2
@@ -92,6 +112,10 @@ jobs:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           files: |
             target/Decia-Setup-*.exe
+            target/Decia-Setup-*.exe.sha256
             src-tauri/target/**/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/dmg/*.dmg.sha256
             src-tauri/target/**/release/bundle/deb/*.deb
+            src-tauri/target/**/release/bundle/deb/*.deb.sha256
             src-tauri/target/**/release/bundle/appimage/*.AppImage
+            src-tauri/target/**/release/bundle/appimage/*.AppImage.sha256

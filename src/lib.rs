@@ -14,6 +14,7 @@ pub mod sandbox;
 pub mod providers;
 pub mod preclear;
 pub mod platform;
+pub mod pdf;
 pub mod sessions;
 pub mod context;
 pub mod decision;
@@ -25,7 +26,8 @@ pub use core as agent;
 pub mod expert;
 pub mod mcp;
 pub mod mcp_store;
-pub mod builtin_skills;
+pub mod builtins;
+pub use builtins::skills as builtin_skills;
 pub mod skills;
 pub mod symbols;
 pub mod indexer;
@@ -40,18 +42,20 @@ pub mod native_tools;
 pub mod updater;
 pub mod exported_files;
 pub mod model3d;
+pub mod kws;
+pub use builtins::dap;
 
 use platform::{BIND_ADDR, get_platform, open_data_dir};
 use security::security_headers_and_origin_guard;
 use handlers::{
-    index, ui_css, ui_js, favicon, icon_png, decia_vector_png, window_focus_handler, settings_page, get_settings, update_settings,
+    index, ui_css, ui_classic_css, ui_glass_css, ui_classic_js, ui_glass_js, favicon, icon_png, decia_vector_png, window_focus_handler, settings_page, get_settings, update_settings,
     provider_key, provider_delete, provider_test, provider_models, test_connection,
     access_level_set, access_answer, capability_answer, mcp_probe_handler,
     diff_apply_handler, diff_reject_handler, git_status_handler,
 };
 use context::context_get;
 use sessions::{sessions_list, sessions_create, sessions_fork, sessions_update, sessions_events, sessions_append, sessions_truncate_handler, sessions_compact_handler, sessions_purge_archived_handler, diff_get_handler};
-use projects::{projects_list_handler, projects_create_handler};
+use projects::{projects_list_handler, projects_create_handler, projects_rename_handler};
 use terminal::{
     terminal_exec_handler, terminal_kill_handler, terminal_processes_handler, terminal_logs_handler,
     terminal_remove_handler, terminal_clear_finished_handler, terminal_stdin_handler, kill_all_processes,
@@ -61,7 +65,7 @@ use automations::{
     automations_toggle_handler, automations_run_now_handler, automations_status_handler,
     start_automation_engine,
 };
-use agent::{agent_cmd, agent_cmd_stream, agent_cancel, agent_skip};
+use agent::{agent_cmd, agent_cmd_stream, agent_cancel, agent_skip, agent_tip};
 
 pub fn create_router() -> Router {
     crate::embeddings::startup_verify_semantic_setting();
@@ -76,9 +80,32 @@ pub fn create_router() -> Router {
     Router::new()
         .route("/", get(index))
         .route("/ui.css", get(ui_css))
+        .route("/ui/classic.css", get(ui_classic_css))
+        .route("/ui/glass.css", get(ui_glass_css))
+        .route("/ui/liquid.css", get(handlers::ui_liquid_css))
         .route("/hljs.min.js", get(crate::handlers::hljs_js))
         .route("/i18n.js", get(crate::handlers::ui_i18n_js_handler))
-        .route("/ui.js", get(ui_js))
+        .route("/ui/ui-icons.js", get(handlers::ui_icons_js))
+        .route("/ui/ui-diff-exports.js", get(handlers::ui_diff_exports_js))
+        .route("/ui/ui-terminal.js", get(handlers::ui_terminal_js))
+        .route("/ui/ui-attachments.js", get(handlers::ui_attachments_js))
+        .route("/ui/ui-automations.js", get(handlers::ui_automations_js))
+        .route("/ui/ui-mind-skills.js", get(handlers::ui_mind_skills_js))
+        .route("/ui/ui-mcp.js", get(handlers::ui_mcp_js))
+        .route("/ui/ui-notifications-search.js", get(handlers::ui_notifications_search_js))
+        .route("/ui/ui-providers.js", get(handlers::ui_providers_js))
+        .route("/ui/ui-compose.js", get(handlers::ui_compose_js))
+        .route("/ui/ui-chat.js", get(handlers::ui_chat_js))
+        .route("/ui/ui-agent-stream.js", get(handlers::ui_agent_stream_js))
+        .route("/ui/ui-send-queue.js", get(handlers::ui_send_queue_js))
+        .route("/ui/ui-settings.js", get(handlers::ui_settings_js))
+        .route("/ui/ui-sessions.js", get(handlers::ui_sessions_js))
+        .route("/ui/ui-misc.js", get(handlers::ui_misc_js))
+        .route("/ui/ui-browser.js", get(handlers::ui_browser_js))
+        .route("/ui/ui-providers-nodes.js", get(handlers::ui_providers_nodes_js))
+        .route("/ui/classic.js", get(ui_classic_js))
+        .route("/ui/glass.js", get(ui_glass_js))
+        .route("/ui/liquid.js", get(handlers::ui_liquid_js))
         .route("/favicon.ico", get(favicon))
         .route("/icon.png", get(icon_png))
         .route("/assets/decia_vector.png", get(decia_vector_png))
@@ -114,6 +141,7 @@ pub fn create_router() -> Router {
         .route("/api/browse_projects_dir", post(platform::browse_projects_dir))
         .route("/api/notify", post(platform::send_notification))
         .route("/api/window/focus", post(window_focus_handler))
+        .route("/api/window/pending_focus", get(dap::pending_focus_handler))
         .route("/api/clipboard", get(platform::get_clipboard))
         .route("/api/proxy/status", get(handlers::proxy_status_handler))
         .route("/api/proxy/test", post(handlers::proxy_test_handler))
@@ -123,6 +151,7 @@ pub fn create_router() -> Router {
         .route("/api/agent/stream", post(agent_cmd_stream))
         .route("/api/agent/cancel", post(agent_cancel))
         .route("/api/agent/skip_preclear", post(agent_skip))
+        .route("/api/agent/tip", post(agent_tip))
         .route("/api/diff", get(diff_get_handler))
         .route("/api/diff/apply", post(diff_apply_handler))
         .route("/api/diff/reject", post(diff_reject_handler))
@@ -141,6 +170,7 @@ pub fn create_router() -> Router {
         .route("/api/session/compact", post(sessions_compact_handler))
         .route("/api/git/status", get(git_status_handler))
         .route("/api/projects", get(projects_list_handler).post(projects_create_handler))
+        .route("/api/projects/rename", post(projects_rename_handler))
         .route("/api/projects/mind", get(crate::projects::project_mind_get_handler))
         .route("/api/projects/mind/approve", post(crate::projects::project_mind_approve_handler))
         .route("/api/projects/mind/reject", post(crate::projects::project_mind_reject_handler))
@@ -173,6 +203,34 @@ pub fn create_router() -> Router {
         .route("/api/terminal/kill", post(terminal_kill_handler))
         .route("/api/terminal/remove", post(terminal_remove_handler))
         .route("/api/terminal/clear_finished", post(terminal_clear_finished_handler))
+        .route("/api/voice/status", get(kws::get_voice_status))
+        .route("/api/voice/probe", post(kws::probe_voice_models))
+        .route("/api/voice/download/start", post(kws::start_voice_download))
+        .route("/api/voice/download/pause", post(kws::pause_voice_download))
+        .route("/api/voice/download/resume", post(kws::resume_voice_download))
+        .route("/api/voice/download/cancel", post(kws::cancel_voice_download))
+        .route("/api/voice/toggle", post(kws::toggle_voice_assistant))
+        .route("/api/voice/activation", post(kws::set_voice_activation))
+        .route("/api/voice/ptt_suspend", post(kws::set_voice_ptt_suspended))
+        .route("/api/voice/cancel", post(kws::cancel_voice_utterance))
+        .route("/api/voice/events", get(kws::voice_events_sse))
+        .route("/api/audio_models/status", get(kws::audio_models::audio_models_status_handler))
+        .route("/api/audio_models/list", post(kws::audio_models::audio_models_list_handler))
+        .route("/api/audio_models/add", post(kws::audio_models::audio_models_add_handler))
+        .route("/api/audio_models/delete", post(kws::audio_models::audio_models_delete_handler))
+        .route("/api/audio_models/test", post(kws::audio_models::audio_models_test_handler))
+        .route("/api/audio_models/set_transcription", post(kws::audio_models::set_transcription_model_handler))
+        .route("/api/audio_models/set_speech", post(kws::audio_models::set_speech_model_handler))
+        .route("/api/audio_models/set_speech_speed", post(kws::audio_models::set_speech_speed_handler))
+        .route("/api/audio_models/speech_synthesize", post(kws::audio_models::speech_synthesize_handler))
+        .route("/api/sessions/bookmarks", get(kws::audio_models::get_session_bookmarks_handler))
+        .route("/api/sessions/bookmark", post(kws::audio_models::toggle_session_bookmark_handler))
+        .route("/voice-overlay", get(kws::voice_overlay_html))
+        .route("/dap-overlay", get(dap::dap_overlay_html))
+        .route("/dap-cursor-overlay", get(dap::dap_cursor_overlay_html))
+        .route("/api/dap/status", get(dap::dap_status_handler))
+        .route("/api/dap/select", post(dap::dap_select_handler))
+        .route("/api/dap/events", get(dap::dap_events_sse))
         .route("/api/terminal/logs", get(terminal_logs_handler).post(terminal_logs_handler))
         .route("/api/terminal/stdin", post(terminal_stdin_handler))
         .route("/api/automations", get(automations_list_handler).post(automations_save_handler))
@@ -183,11 +241,24 @@ pub fn create_router() -> Router {
         .route("/api/code_search", post(handlers::code_search_handler))
         .route("/api/auto_heal", post(handlers::auto_heal_handler))
         .route("/api/browser/state", get(handlers::browser_state_handler))
+        .route("/api/browser/frame", get(handlers::browser_frame_handler))
+        .route("/api/browser/fast_click", post(handlers::browser_fast_click_handler))
+        .route("/api/browser/wheel", post(handlers::browser_wheel_handler))
+        .route("/api/browser/key", post(handlers::browser_key_handler))
         .route("/api/browser/navigate", post(handlers::browser_navigate_handler))
         .route("/api/browser/click", post(handlers::browser_click_handler))
         .route("/api/browser/type", post(handlers::browser_type_handler))
         .route("/api/browser/scroll", post(handlers::browser_scroll_handler))
+        .route("/api/browser/history", post(handlers::browser_history_handler))
         .route("/api/browser/close", post(handlers::browser_close_handler))
+        .route("/api/browser/child/state", get(handlers::browser_child_state_handler))
+        .route("/api/browser/child/open", post(handlers::browser_child_open_handler))
+        .route("/api/browser/child/bounds", post(handlers::browser_child_bounds_handler))
+        .route("/api/browser/child/navigate", post(handlers::browser_child_navigate_handler))
+        .route("/api/browser/child/history", post(handlers::browser_child_history_handler))
+        .route("/api/browser/child/reload", post(handlers::browser_child_reload_handler))
+        .route("/api/browser/child/close", post(handlers::browser_child_close_handler))
+        .route("/api/browser/child/eval_result", post(handlers::browser_child_eval_result_handler))
         .layer(middleware::from_fn(security_headers_and_origin_guard))
 }
 
@@ -200,7 +271,6 @@ pub async fn run_server(addr: SocketAddr, rx_shutdown: Option<tokio::sync::onesh
     start_automation_engine();
 
     println!("Decia agent running at http://{} (port dedicated: 8787)", addr);
-    println!("Providers: Decision -> Qwen Alibaba + OpenRouter | LLM -> LMStudio + OpenRouter");
 
     let app = create_router();
 
@@ -224,14 +294,18 @@ pub async fn run_server(addr: SocketAddr, rx_shutdown: Option<tokio::sync::onesh
         }
     };
 
+    crate::kws::sync_with_settings(&storage::read_settings());
     if let Some(rx) = rx_shutdown {
-        axum::serve(listener, app)
+        if let Err(e) = axum::serve(listener, app)
             .with_graceful_shutdown(async { let _ = rx.await; })
             .await
-            .unwrap();
-    } else {
-        axum::serve(listener, app).await.unwrap();
+        {
+            eprintln!("Decia server error: {}", e);
+        }
+    } else if let Err(e) = axum::serve(listener, app).await {
+        eprintln!("Decia server error: {}", e);
     }
+    crate::kws::stop_listening();
     crate::browser::close_browser_sync();
     crate::platform::apply_prevent_sleep(false);
 }

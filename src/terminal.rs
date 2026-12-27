@@ -317,7 +317,15 @@ impl ShellType {
 fn is_windows_native_cmd(cmd: &str) -> bool {
     let lower = cmd.trim().to_lowercase();
     let first = lower.split_whitespace().next().unwrap_or("");
-    matches!(first, "dir" | "cls" | "ipconfig" | "winget" | "netstat" | "tasklist" | "taskkill" | "powershell" | "cmd" | "reg" | "wmic" | "chcp" | "attrib" | "del" | "erase" | "rd" | "rmdir" | "md" | "where")
+    matches!(
+        first,
+        "dir" | "cls" | "ipconfig" | "winget" | "netstat" | "tasklist" | "taskkill"
+            | "powershell" | "cmd" | "reg" | "wmic" | "chcp" | "attrib" | "del"
+            | "erase" | "rd" | "rmdir" | "md" | "where"
+            | "new-item" | "get-childitem" | "set-location" | "test-path"
+            | "remove-item" | "copy-item" | "move-item" | "invoke-webrequest"
+            | "invoke-restmethod" | "expand-archive" | "compress-archive"
+    )
         || lower.ends_with(".bat")
         || lower.ends_with(".cmd")
         || lower.ends_with(".ps1")
@@ -328,6 +336,16 @@ fn is_windows_native_cmd(cmd: &str) -> bool {
 pub fn get_shell_priorities(cmd_trimmed: &str) -> Vec<ShellType> {
     if !cfg!(windows) {
         return vec![ShellType::Bash];
+    }
+
+    if cmd_trimmed.starts_with("__DECIA_PS__:") {
+        return vec![ShellType::PowerShell];
+    }
+    if cmd_trimmed.starts_with("__DECIA_CMD__:") {
+        return vec![ShellType::Cmd];
+    }
+    if cmd_trimmed.starts_with("__DECIA_WSL__:") {
+        return vec![ShellType::Wsl];
     }
 
     let lower = cmd_trimmed.to_lowercase();
@@ -712,6 +730,7 @@ fn extract_paths_from_cmd(cmd: &str) -> Vec<String> {
     paths
 }
 
+#[allow(dead_code)]
 fn is_path_inside_project(target_path: &str, project_dir: &std::path::Path) -> bool {
     let lower = target_path.to_lowercase();
     // 1. Linux virtual filesystems, devices, and null sinks are always exempt
@@ -830,44 +849,93 @@ where
 
         let detected_paths = extract_paths_from_cmd(cmd_trimmed);
         for path in detected_paths {
-            if is_path_inside_project(&path, &project_dir) || session_allowed.contains(&path) || global_allowed.contains(&path) {
+            let p_key = crate::sandbox::canonical_cmp_string(&path, Some(&project_dir));
+            let p_norm = p_key.replace('\\', "/").to_lowercase();
+            let p_tail = if p_norm.len() >= 3 && p_norm.as_bytes()[1] == b':' { &p_norm[2..] } else { p_norm.as_str() };
+            if matches!(p_tail, "/dev/null" | "/dev/stdout" | "/dev/stderr" | "nul" | "/nul") {
                 continue;
             }
-            let ask_id = format!("ask_{}", crate::sessions::now_ms());
+            if crate::sandbox::canonical_path_inside_with_base(&path, Some(&project_dir), &project_dir)
+                || session_allowed.contains(&p_key)
+                || crate::access::is_session_allowed_dir(&path, &p_key, &session_allowed)
+                || crate::access::is_session_allowed_dir(&path, &p_key, &global_allowed)
+            {
+                continue;
+            }
+            if crate::sandbox::is_protected_decia_path(&path) {
+                return Err(format!("Sandbox Blocked: Access to protected Decia storage '{}' is prohibited.", path));
+            }
+            let ask_id = format!("ask-{}-term-{}", session_id, crate::sessions::now_ms());
+            // Insert BEFORE emit so an instant click on Once/Allow/Deny can never race!
+            let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+            {
+                let mut asks = crate::access::access_asks().lock().unwrap_or_else(|e| e.into_inner());
+                asks.insert(ask_id.clone(), tx);
+            }
             emit(serde_json::json!({
                 "ev": "access_ask",
                 "ask_id": ask_id,
-                "dir": path,
+                "dir": p_key,
+                "kind": "write",
                 "tool": "run_terminal_command",
-                "is_write": true
+                "is_write": true,
+                "timeout_sec": 30
             }));
-            // Wait for user answer channel WITH CANCEL CHECK
-            let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-            {
-                let mut asks = crate::access::access_asks().lock().unwrap();
-                asks.insert(ask_id.clone(), tx);
+            // Security OS banner: ALWAYS send if Decia is not focused
+            if !crate::platform::is_app_window_focused() {
+                let sess_name = crate::dap::resolve_session_display_name(session_id);
+                let lang = crate::storage::read_settings().lang.unwrap_or_else(|| "en".to_string());
+                let (ntitle, nbody) = if lang.eq_ignore_ascii_case("fa") {
+                    (
+                        "دسیا — درخواست دسترسی".to_string(),
+                        format!("سشن \"{}\" نیازمند اجازه شما دارد (برای بررسی کلیک کنید)", sess_name),
+                    )
+                } else {
+                    (
+                        "Decia — Permission required".to_string(),
+                        format!("Session \"{}\" needs your permission (click to review)", sess_name),
+                    )
+                };
+                crate::platform::set_pending_focus_session(Some(session_id.to_string()));
+                crate::platform::show_native_notification(&ntitle, &nbody, true);
             }
+            let mut timed_out = false;
             let answer = tokio::select! {
                 ans = rx => ans.ok(),
+                _ = tokio::time::sleep(tokio::time::Duration::from_secs(30)) => {
+                    timed_out = true;
+                    let mut asks = crate::access::access_asks().lock().unwrap_or_else(|e| e.into_inner());
+                    asks.remove(&ask_id);
+                    None
+                }
                 _ = async {
                     loop {
                         if cancel() { break; }
                         tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
                     }
                 } => {
-                    let mut asks = crate::access::access_asks().lock().unwrap();
+                    let mut asks = crate::access::access_asks().lock().unwrap_or_else(|e| e.into_inner());
                     asks.remove(&ask_id);
+                    emit(serde_json::json!({"ev": "access_reply", "ask_id": ask_id, "answer": "deny", "dir": p_key, "timed_out": false}));
                     return Err("Command execution cancelled by user.".to_string());
                 }
             };
-            if let Some(ans) = answer {
-                if ans == "deny" {
-                    return Err(format!("Command execution denied by user for path: {}", path));
-                } else if ans == "allow" {
+            let ans_str = answer.as_deref().unwrap_or("deny");
+            emit(serde_json::json!({"ev": "access_reply", "ask_id": ask_id, "answer": ans_str, "dir": p_key, "timed_out": timed_out}));
+            // Fail-closed: None (timeout or closed channel) is treated as deny.
+            match answer.as_deref() {
+                Some("allow") => {
                     crate::access::access_allow().lock().unwrap_or_else(|e| e.into_inner())
                         .entry(allow_key.clone())
                         .or_insert_with(std::collections::HashSet::new)
-                        .insert(path.clone());
+                        .insert(p_key.clone());
+                }
+                Some("once") => {}
+                _ => {
+                    if timed_out {
+                        return Err(format!("Access denied due to timeout (no response within 30s) for path: {}", path));
+                    }
+                    return Err(format!("Command execution denied for path: {}", path));
                 }
             }
         }
@@ -878,6 +946,12 @@ where
 
     // 3. Platform shell selection with WSL priority and PowerShell fallback
     let shell_targets = get_shell_priorities(cmd_trimmed);
+    let cmd_trimmed = cmd_trimmed
+        .strip_prefix("__DECIA_PS__:")
+        .or_else(|| cmd_trimmed.strip_prefix("__DECIA_CMD__:"))
+        .or_else(|| cmd_trimmed.strip_prefix("__DECIA_WSL__:"))
+        .unwrap_or(cmd_trimmed)
+        .trim();
     let mut primary_err: Option<(ShellType, i32, String)> = None;
 
     for (attempt_idx, &shell) in shell_targets.iter().enumerate() {

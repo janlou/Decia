@@ -316,6 +316,9 @@ fn translate_json_paths_to_wsl(val: &serde_json::Value) -> serde_json::Value {
 
 /// Fetch MCP tools over stdio; returns (Child, is_wsl).
 fn spawn_stdio_mcp(cmd_name: &str, args: Option<&Vec<String>>, cwd_opt: Option<&std::path::Path>) -> Result<(tokio::process::Child, bool), String> {
+    let access_mode = crate::access::access_mode_now();
+    let fallback_cwd = std::env::current_dir().unwrap_or_default();
+    let effective_cwd = cwd_opt.unwrap_or(fallback_cwd.as_path());
     let build_cmd = |program: &str, extra_prefix: &[&str], arg_list: &[String]| {
         let mut cmd = Command::new(program);
         #[cfg(windows)]
@@ -331,6 +334,8 @@ fn spawn_stdio_mcp(cmd_name: &str, args: Option<&Vec<String>>, cwd_opt: Option<&
         if !arg_list.is_empty() {
             cmd.args(arg_list);
         }
+        // Scrub Decia secrets / API keys / credentials from MCP stdio child process env
+        crate::sandbox::apply_sandbox_env(&mut cmd, effective_cwd, &access_mode);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -591,6 +596,12 @@ pub async fn call_mcp_tool_by_name(full_name: &str, args: &serde_json::Value, se
 
 /// Execute tool on a specific server config
 pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_json::Value, session_id: &str) -> Result<String, String> {
+    // Defense-in-depth: ALWAYS enforce the unified sandbox before executing ANY MCP tool
+    // (stdio OR HTTP/SSE), regardless of caller path.
+    let access_mode = crate::access::access_mode_now();
+    let proj_dir = crate::projects::session_project_path(session_id);
+    crate::sandbox::validate_mcp_tool_call(tool_name, args, &proj_dir, &access_mode)?;
+
     let timeout = Duration::from_secs(180);
     let t = cfg.transport.to_lowercase();
     let res = if t.contains("http") || t.contains("sse") {
@@ -607,6 +618,7 @@ pub async fn call_mcp_tool(cfg: &McpServerConfig, tool_name: &str, args: &serde_
 
 struct PersistentStdioSession {
     _child: tokio::process::Child,
+    _sandbox_job: Option<crate::sandbox::SandboxJob>,
     stdin: tokio::process::ChildStdin,
     reader: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
     next_id: u64,
@@ -623,7 +635,8 @@ fn stdio_pool() -> &'static std::sync::Mutex<HashMap<String, std::sync::Arc<toki
 fn cfg_signature(cfg: &McpServerConfig, cwd: &std::path::Path) -> String {
     let cmd = cfg.command.as_deref().unwrap_or("").trim();
     let args = cfg.args.as_ref().map(|a| a.join("\0")).unwrap_or_default();
-    format!("{}\0{}\0{}", cmd, args, cwd.to_string_lossy())
+    let access_mode = crate::access::access_mode_now();
+    format!("{}\0{}\0{}\0{}", cmd, args, cwd.to_string_lossy(), access_mode)
 }
 
 async fn spawn_persistent_session(cfg: &McpServerConfig, cwd: &std::path::Path) -> Result<PersistentStdioSession, String> {
@@ -632,7 +645,10 @@ async fn spawn_persistent_session(cfg: &McpServerConfig, cwd: &std::path::Path) 
         return Err("No command specified for stdio MCP server".to_string());
     }
 
+    let access_mode = crate::access::access_mode_now();
     let (mut child, is_wsl) = spawn_stdio_mcp(cmd_name, cfg.args.as_ref(), Some(cwd))?;
+    // Contain the MCP server process tree inside a Windows Kernel Job Object
+    let sandbox_job = child.id().and_then(|pid| crate::sandbox::SandboxJob::attach_pid(pid, &access_mode));
     let mut stdin = child.stdin.take().ok_or_else(|| "Failed to open child stdin".to_string())?;
     let stdout = child.stdout.take().ok_or_else(|| "Failed to open child stdout".to_string())?;
     let mut reader = BufReader::new(stdout).lines();
@@ -667,6 +683,7 @@ async fn spawn_persistent_session(cfg: &McpServerConfig, cwd: &std::path::Path) 
 
     Ok(PersistentStdioSession {
         _child: child,
+        _sandbox_job: sandbox_job,
         stdin,
         reader,
         next_id: 2,

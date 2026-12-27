@@ -1,0 +1,1744 @@
+<!-- ========================================================
+     LIQUID UI TEMPLATE ([data-ui-template="liquid"])
+     Completely original "Soft Volumetric Gel & Floating Bubbles"
+     design — zero navy Glass chrome, zero flat Classic borders.
+     Warm Obsidian Charcoal / Alabaster Milk palettes, 3D glossy
+     dome-lit gel pills, independent floating dock bubbles,
+     squish-bounce tactile physics, horizontal mercury hero puddle,
+     and plush borderless silicone wells — all 60fps GPU-friendly.
+     ======================================================== -->
+
+<style>
+/* ========================================================
+   1. VOLUMETRIC GEL TOKENS (Dark Charcoal / Warm Alabaster)
+   ======================================================== */
+html[data-ui-template="liquid"] {
+  --lq-bounce: cubic-bezier(0.32, 1.56, 0.44, 1);
+  --lq-flow: cubic-bezier(0.65, 0.0, 0.12, 1);
+  --lq-ease: cubic-bezier(0.18, 0.9, 0.25, 1);
+
+  /* Distinct warm charcoal canvas (NOT Glass's blue-navy!) */
+  --lq-bg: #0b0b0e;
+  --lq-ink: #f4f3f1;
+  --lq-mut: #9a9691;
+
+  /* Solid opaque volumetric gel surfaces (zero bleed-through readability issues!) */
+  --lq-gel: linear-gradient(175deg, #212128 0%, #17171c 58%, #131317 100%);
+  --lq-gel-float: #1b1b21;
+  --lq-gel-soft: linear-gradient(175deg, #292932 0%, #1f1f26 100%);
+  --lq-gel-soft-hi: linear-gradient(175deg,
+    color-mix(in srgb, var(--accent) 20%, #2a2a34) 0%,
+    color-mix(in srgb, var(--accent2) 12%, #202028) 100%);
+  --lq-gel-puddle: #17171c;
+  --lq-trough: #0d0d11;
+  --lq-rail: #121216;
+  --lq-sh: rgba(0, 0, 0, 0.62);
+
+  /* Crisp lightweight 3D dome lighting (fewer layers = 60fps DWM-safe!) */
+  --lq-dome-panel:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 16%, transparent),
+    0 22px 44px -18px var(--lq-sh);
+  --lq-dome-bubble:
+    inset 0 2px 3px rgba(255, 255, 255, 0.22),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.42),
+    0 10px 20px -8px rgba(0, 0, 0, 0.62);
+  --lq-dome-cta:
+    inset 0 2px 4px rgba(255, 255, 255, 0.50),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.22),
+    0 10px 22px -8px color-mix(in srgb, var(--accent) 68%, transparent);
+  --lq-dome-trough:
+    inset 0 3px 10px rgba(0, 0, 0, 0.52),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  --lq-cta: linear-gradient(165deg,
+    color-mix(in srgb, var(--accent), #ffffff 34%) 0%,
+    var(--accent) 46%,
+    var(--accent2) 100%);
+  --lq-cta-ink: #0d0d10;
+  --lq-user-gel: linear-gradient(165deg,
+    color-mix(in srgb, var(--accent) 30%, #2a2a34) 0%,
+    color-mix(in srgb, var(--accent2) 18%, #18181f) 100%);
+
+  --bg: #0b0b0e;
+  --text: #f4f3f1;
+  --text-dim: #9a9691;
+  --chat-bg: transparent;
+  --compose-bg: transparent;
+}
+
+html[data-ui-template="liquid"][data-theme="light"] {
+  /* Soft warm alabaster / porcelain milk (NOT Glass's cool blue-gray!) */
+  --lq-bg: #f1efe9;
+  --lq-ink: #1c1a17;
+  --lq-mut: #746f68;
+
+  --lq-gel: linear-gradient(175deg, #ffffff 0%, #f6f4ef 62%, #eeeae2 100%);
+  --lq-gel-float: #faf9f5;
+  --lq-gel-soft: linear-gradient(175deg, #ffffff 0%, #f2efe9 100%);
+  --lq-gel-soft-hi: linear-gradient(175deg,
+    color-mix(in srgb, var(--accent) 16%, #ffffff) 0%,
+    color-mix(in srgb, var(--accent2) 10%, #f5f2eb) 100%);
+  --lq-gel-puddle: #f8f6f2;
+  --lq-trough: #e5e1d8;
+  --lq-rail: #ebe7df;
+  --lq-sh: rgba(45, 38, 28, 0.18);
+
+  --lq-dome-panel:
+    inset 0 1.5px 0 #ffffff,
+    inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 14%, transparent),
+    0 20px 40px -16px var(--lq-sh);
+  --lq-dome-bubble:
+    inset 0 2px 3px #ffffff,
+    inset 0 -3px 5px rgba(45, 38, 28, 0.15),
+    0 10px 20px -8px rgba(45, 38, 28, 0.22);
+  --lq-dome-cta:
+    inset 0 2px 4px rgba(255, 255, 255, 0.56),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.18),
+    0 10px 22px -8px color-mix(in srgb, var(--accent) 62%, transparent);
+  --lq-dome-trough:
+    inset 0 3px 9px rgba(45, 38, 28, 0.14),
+    inset 0 -1.5px 0 rgba(255, 255, 255, 0.85);
+  --lq-cta: linear-gradient(165deg,
+    color-mix(in srgb, var(--accent), #ffffff 22%) 0%,
+    var(--accent) 50%,
+    var(--accent2) 100%);
+  --lq-cta-ink: #ffffff;
+  --lq-user-gel: linear-gradient(165deg,
+    color-mix(in srgb, var(--accent) 18%, #ffffff) 0%,
+    color-mix(in srgb, var(--accent2) 12%, #f4f1ea) 100%);
+
+  --bg: #f1efe9;
+  --text: #1c1a17;
+  --text-dim: #746f68;
+  --chat-bg: transparent;
+  --compose-bg: transparent;
+}
+
+/* Hide Liquid DOM when other templates are active */
+.liquid-bg,
+.liquid-hero-wrap {
+  display: none;
+}
+html[data-ui-template="liquid"] .glass-bl,
+html[data-ui-template="liquid"] .glass-sky,
+html[data-ui-template="liquid"] .glass-gr,
+html[data-ui-template="liquid"] .glass-hero-wrap,
+html[data-ui-template="liquid"] .classic-empty-content {
+  display: none !important;
+}
+html[data-ui-template="liquid"],
+html[data-ui-template="liquid"] body {
+  background: var(--lq-bg) !important;
+  color: var(--lq-ink);
+}
+
+/* ========================================================
+   2. ANIMATIONS (Squish, Jelly Inflate, Floating Bubbles)
+   ======================================================== */
+@keyframes lqSquish {
+  0%   { transform: scale(1, 1); }
+  35%  { transform: scale(1.09, 0.91); }
+  68%  { transform: scale(0.97, 1.05); }
+  100% { transform: scale(1.05, 1.05); }
+}
+@keyframes lqJellyIn {
+  0%   { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.90, 0.96); }
+  55%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.015, 0.99); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+@keyframes lqFloatBubble {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(0, -4px, 0); }
+}
+@keyframes lqPuddleMorph {
+  0%, 100% { border-radius: 58% 42% 54% 46% / 62% 52% 48% 38%; }
+  33%      { border-radius: 44% 56% 48% 52% / 48% 64% 36% 52%; }
+  66%      { border-radius: 52% 48% 62% 38% / 56% 44% 56% 44%; }
+}
+@keyframes lqDropRise {
+  0%   { transform: translate3d(0, 0, 0) scale(0.65); opacity: 0; }
+  12%  { opacity: var(--o, 0.55); }
+  50%  { transform: translate3d(var(--dx, 28px), -50vh, 0) scale(1.06, 0.94); }
+  85%  { opacity: calc(var(--o, 0.55) * 0.65); }
+  100% { transform: translate3d(calc(var(--dx, 28px) * -0.6), -114vh, 0) scale(0.86); opacity: 0; }
+}
+@keyframes lqPoolDrift1 {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(7vw, 5vh, 0) scale(1.12); }
+}
+@keyframes lqPoolDrift2 {
+  0%   { transform: translate3d(0, 0, 0) scale(1.08); }
+  100% { transform: translate3d(-8vw, -5vh, 0) scale(0.94); }
+}
+@keyframes lqPulseHalo {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.78; }
+}
+@keyframes lqWaveShift {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+/* ========================================================
+   3. AMBIENT LIQUID CANVAS (Floating Bubbles + Soft Caustic Pools)
+   ======================================================== */
+html[data-ui-template="liquid"] .liquid-bg {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  isolation: isolate;
+  background: var(--lq-bg);
+}
+html[data-ui-template="liquid"] .liquid-bg .lq-pool {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+html[data-ui-template="liquid"] .liquid-bg .lq-pool-1 {
+  width: 56vw;
+  height: 56vw;
+  max-width: 720px;
+  max-height: 720px;
+  top: -24%;
+  left: -12%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 18%, transparent), transparent 64%);
+  animation: lqPoolDrift1 20s ease-in-out infinite alternate;
+}
+html[data-ui-template="liquid"] .liquid-bg .lq-pool-2 {
+  width: 52vw;
+  height: 52vw;
+  max-width: 680px;
+  max-height: 680px;
+  bottom: -24%;
+  right: -10%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent2) 16%, transparent), transparent 64%);
+  animation: lqPoolDrift2 24s ease-in-out infinite alternate;
+}
+html[data-ui-template="liquid"] .liquid-bg .lq-drop {
+  position: absolute;
+  bottom: -12vh;
+  left: var(--x, 50%);
+  width: var(--s, 22px);
+  height: var(--s, 22px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%,
+    rgba(255, 255, 255, 0.34) 0%,
+    color-mix(in srgb, var(--c, var(--accent)) 22%, transparent) 40%,
+    color-mix(in srgb, var(--c, var(--accent)) 6%, transparent) 74%,
+    transparent 100%);
+  opacity: 0;
+  will-change: transform, opacity;
+  /* Transform + opacity ONLY (zero border-radius rasterization = zero DWM stutter!) */
+  animation: lqDropRise var(--d, 20s) linear infinite var(--dl, 0s);
+}
+html[data-ui-template="liquid"] .liquid-bg .lq-drop:nth-of-type(even) {
+  --c: var(--accent2);
+}
+html[data-ui-template="liquid"]:has(#messages .msg-row, #messages .bubble:not(.empty-notice)) .liquid-bg .lq-drop {
+  display: none;
+}
+html[data-ui-template="liquid"]:has(#messages .msg-row, #messages .bubble:not(.empty-notice)) .liquid-bg .lq-pool {
+  opacity: 0.4;
+  transition: opacity 0.6s ease;
+}
+html[data-ui-template="liquid"].liquid-modal-open .liquid-bg *,
+html[data-ui-template="liquid"].liquid-hidden .liquid-bg *,
+html[data-ui-template="liquid"].liquid-hidden .lq-puddle,
+html[data-ui-template="liquid"] body.resizing .liquid-bg *,
+html[data-ui-template="liquid"][data-reduced-motion="1"] .liquid-bg *,
+html[data-ui-template="liquid"][data-reduced-motion="1"] .lq-puddle,
+html[data-ui-template="liquid"][data-reduced-motion="1"] .lq-chip {
+  animation-play-state: paused !important;
+}
+html[data-ui-template="liquid"] body.resizing .compose-col,
+html[data-ui-template="liquid"] body.resizing .divider,
+html[data-ui-template="liquid"] body.resizing .divider::before {
+  transition: none !important;
+}
+
+/* ========================================================
+   4. MAIN CANVAS & INDEPENDENT FLOATING BUBBLE DOCK
+   (NO rectangular bar container — signature Liquid look!)
+   ======================================================== */
+html[data-ui-template="liquid"] .app {
+  position: relative;
+  z-index: 2;
+  background: transparent !important;
+}
+html[data-ui-template="liquid"] .chat-col {
+  background: transparent !important;
+  padding-top: 20px;
+}
+html[data-ui-template="liquid"] .brand h1 {
+  font-size: 1.7rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+html[data-ui-template="liquid"] .conn-status {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  padding: 5px 14px !important;
+}
+
+/* Dock: completely borderless container — each icon floats as its own 3D gel sphere! */
+html[data-ui-template="liquid"] .bottom-fixed-nav {
+  left: 22px;
+  bottom: 20px;
+  padding: 0 !important;
+  gap: 10px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-ui-template="liquid"] .bottom-fixed-nav button {
+  position: relative;
+  width: 48px !important;
+  height: 48px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  border: none !important;
+  background: var(--lq-gel) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--lq-mut) !important;
+  transition: transform 0.36s var(--lq-bounce), color 0.2s ease, background 0.2s ease !important;
+}
+/* Glossy curved white droplet specular arc on top of every bubble */
+html[data-ui-template="liquid"] .bottom-fixed-nav button::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 11px;
+  width: 18px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 255, 255, 0.42), transparent 72%);
+  pointer-events: none;
+}
+html[data-ui-template="liquid"][data-theme="light"] .bottom-fixed-nav button::after {
+  background: radial-gradient(ellipse, rgba(255, 255, 255, 0.92), transparent 72%);
+}
+html[data-ui-template="liquid"] .bottom-fixed-nav button svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.95;
+  position: relative;
+  z-index: 1;
+}
+html[data-ui-template="liquid"] .bottom-fixed-nav button:hover {
+  animation-play-state: paused !important;
+  transform: translateY(-9px) scale(1.16) !important;
+  background: var(--lq-gel-soft-hi) !important;
+  color: var(--accent) !important;
+  box-shadow: var(--lq-dome-bubble), 0 18px 34px -10px color-mix(in srgb, var(--accent) 55%, transparent) !important;
+}
+html[data-ui-template="liquid"] .bottom-fixed-nav button:active {
+  transform: translateY(-2px) scale(1.06, 0.84) !important;
+}
+
+/* Active state indicators: glowing liquid halo around the floating bubble itself! */
+html[data-ui-template="liquid"] .glass-dock-dot,
+html[data-ui-template="liquid"] .bottom-fixed-nav .terminal-dot,
+html[data-ui-template="liquid"] .bottom-fixed-nav .automation-dot,
+html[data-ui-template="liquid"] .mind-badge-count,
+html[data-ui-template="liquid"] .mind-btn-fixed.has-pending::before {
+  display: none !important;
+}
+html[data-ui-template="liquid"] .mind-btn-fixed.has-pending,
+html[data-ui-template="liquid"] .bottom-fixed-nav button:has(.automation-dot.active),
+html[data-ui-template="liquid"] .bottom-fixed-nav button:has(.terminal-dot.active) {
+  color: var(--accent) !important;
+  box-shadow: var(--lq-dome-bubble), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent) !important;
+}
+html[data-ui-template="liquid"] .bottom-fixed-nav button:has(.automation-dot.pulsing) {
+  color: #10b981 !important;
+  box-shadow: var(--lq-dome-bubble), 0 0 0 3px rgba(16, 185, 129, 0.55) !important;
+}
+html[data-ui-template="liquid"] body.compose-collapsed .bottom-fixed-nav button,
+html[data-ui-template="liquid"] body.is-archived .bottom-fixed-nav button,
+html[data-ui-template="liquid"] body[data-archived="1"] .bottom-fixed-nav button {
+  width: auto !important;
+  min-width: 72px !important;
+  height: auto !important;
+  min-height: 58px !important;
+  padding: 10px 18px !important;
+  gap: 5px !important;
+  border-radius: 22px !important;
+  animation: none !important;
+}
+html[data-ui-template="liquid"] body.compose-collapsed .bottom-fixed-nav button::after,
+html[data-ui-template="liquid"] body.is-archived .bottom-fixed-nav button::after,
+html[data-ui-template="liquid"] body[data-archived="1"] .bottom-fixed-nav button::after {
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 7px;
+}
+
+/* ========================================================
+   5. TOP-RIGHT 3D GEL SPHERES (Search, Context Ring, Expand Orb)
+   ======================================================== */
+html[data-ui-template="liquid"] .chat-top-right {
+  top: 20px;
+  right: 22px;
+  height: 48px;
+  gap: 10px;
+}
+html[data-ui-template="liquid"] .chat-search-wrap {
+  height: 48px;
+}
+html[data-ui-template="liquid"] .chat-search-bar {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transition: width 0.52s var(--lq-bounce), transform 0.36s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open) .chat-search-bar {
+  width: 48px !important;
+  height: 48px !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  justify-content: center !important;
+}
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open) .chat-search-input,
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open) .chat-search-counter,
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open) .chat-search-nav-btn,
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open) .chat-search-close-btn {
+  display: none !important;
+}
+html[data-ui-template="liquid"] .chat-search-wrap:not(.open):hover .chat-search-bar {
+  transform: scale(1.12, 0.94);
+  background: var(--lq-gel-soft-hi) !important;
+}
+html[data-ui-template="liquid"] .chat-search-wrap.open .chat-search-bar {
+  width: min(310px, calc(100vw - 180px)) !important;
+  height: 48px !important;
+  padding: 0 12px 0 8px !important;
+  background: var(--lq-gel-float) !important;
+}
+html[data-ui-template="liquid"] .ctx-wrap {
+  width: 48px;
+  height: 48px;
+  padding: 5px;
+  box-sizing: border-box;
+  border: none !important;
+  border-radius: 50% !important;
+  background: var(--lq-gel) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  justify-content: center;
+  transition: transform 0.4s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .ctx-wrap:hover {
+  transform: scale(1.12);
+}
+html[data-ui-template="liquid"] .ctx-meter { width: 36px; height: 36px; box-shadow: none !important; }
+html[data-ui-template="liquid"] .ctx-ring::after { inset: 4px; background: #141418 !important; }
+html[data-ui-template="liquid"][data-theme="light"] .ctx-ring::after { background: #ffffff !important; }
+html[data-ui-template="liquid"] .ctx-pop {
+  top: 56px !important;
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-gel-float) !important;
+  box-shadow: var(--lq-dome-panel) !important;
+}
+html[data-ui-template="liquid"] .show-chat-pill {
+  width: 48px !important;
+  height: 48px !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: var(--lq-cta) !important;
+  color: var(--lq-cta-ink) !important;
+  box-shadow: var(--lq-dome-cta) !important;
+  transform: scale(0.35) rotate(-90deg);
+  transition: opacity 0.25s ease, transform 0.56s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .show-chat-pill svg { stroke: var(--lq-cta-ink) !important; }
+html[data-ui-template="liquid"] .show-chat-pill.active { transform: scale(1) rotate(0); }
+html[data-ui-template="liquid"] .show-chat-pill.active:hover { transform: scale(1.14, 0.94) !important; }
+html[data-ui-template="liquid"] .show-chat-pill.active:active { transform: scale(1.06, 0.84) !important; }
+
+html[data-ui-template="liquid"] .chat-down {
+  width: 48px;
+  height: 48px;
+  bottom: 1.5rem;
+  border: none !important;
+  border-radius: 50% !important;
+  background: var(--lq-gel) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--lq-ink) !important;
+  transition: transform 0.4s var(--lq-bounce), color 0.2s ease !important;
+}
+html[data-ui-template="liquid"] .chat-down:hover {
+  color: var(--accent) !important;
+  transform: translateX(-50%) translateY(-5px) scale(1.14) !important;
+}
+
+/* ========================================================
+   6. FLOATING SOFT-GEL COMPOSE ISLAND (42px Organic Capsule!)
+   ======================================================== */
+html[data-ui-template="liquid"] .divider {
+  flex: 0 0 18px !important;
+  width: 18px !important;
+  margin-inline-end: -14px;
+  background: transparent !important;
+  border: none !important;
+  z-index: 25;
+  position: relative !important;
+}
+html[data-ui-template="liquid"] .divider::before {
+  content: "";
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  width: 6px !important;
+  height: 44px !important;
+  transform: translate(-50%, -50%) !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  opacity: 0.7 !important;
+  transition: height 0.44s var(--lq-bounce), width 0.34s var(--lq-bounce), opacity 0.2s ease, background 0.2s ease !important;
+}
+html[data-ui-template="liquid"] .divider:hover::before,
+html[data-ui-template="liquid"] .divider.dragging::before {
+  height: 86px !important;
+  width: 7px !important;
+  opacity: 1 !important;
+  background: var(--lq-cta) !important;
+}
+html[data-ui-template="liquid"] .divider.collapsed {
+  width: 0 !important;
+  flex: 0 0 0px !important;
+  margin: 0 !important;
+  opacity: 0;
+}
+
+html[data-ui-template="liquid"] .compose-col {
+  contain: layout style;
+  position: relative;
+  margin: 18px 20px 18px 4px;
+  height: calc(100vh - 36px);
+  border-radius: 42px;
+  padding: 0 1.2rem;
+  overflow: hidden;
+  border: none !important;
+  background: var(--lq-gel) !important;
+  box-shadow: var(--lq-dome-panel) !important;
+  transition:
+    flex 0.62s var(--lq-flow),
+    width 0.62s var(--lq-flow),
+    min-width 0.62s var(--lq-flow),
+    max-width 0.62s var(--lq-flow),
+    height 0.62s var(--lq-flow),
+    margin 0.62s var(--lq-flow),
+    padding 0.62s var(--lq-flow),
+    border-radius 0.62s var(--lq-flow),
+    opacity 0.14s ease 0s !important;
+}
+html[data-ui-template="liquid"] .compose-col .compose-area {
+  width: calc(var(--lq-ci-w, 100%) - 2.4rem);
+  min-width: calc(var(--lq-ci-w, 100%) - 2.4rem);
+  box-sizing: border-box;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  opacity: 1;
+  transition: opacity 0.22s ease 0.26s;
+}
+html[data-ui-template="liquid"] .compose-col:not([style*="--lq-ci-w"]) .compose-area {
+  width: 100%;
+  min-width: 0;
+}
+html[data-ui-template="liquid"] .compose-col.collapsed {
+  flex: 0 0 0px !important;
+  width: 0px !important;
+  min-width: 0px !important;
+  max-width: 0px !important;
+  height: 48px !important;
+  margin: 20px 22px 0 0 !important;
+  padding: 0 !important;
+  border-radius: 24px !important;
+  opacity: 0 !important;
+  box-shadow: none !important;
+  pointer-events: none;
+  overflow: hidden !important;
+  transition:
+    flex 0.62s var(--lq-flow),
+    width 0.62s var(--lq-flow),
+    min-width 0.62s var(--lq-flow),
+    max-width 0.62s var(--lq-flow),
+    height 0.62s var(--lq-flow),
+    margin 0.62s var(--lq-flow),
+    padding 0.62s var(--lq-flow),
+    border-radius 0.62s var(--lq-flow),
+    opacity 0.16s ease 0.44s !important;
+}
+html[data-ui-template="liquid"] .compose-col.collapsed .compose-area {
+  opacity: 0 !important;
+  pointer-events: none;
+  transition: opacity 0.14s ease 0s !important;
+}
+html[data-ui-template="liquid"] .compose-header-row {
+  padding-top: 20px;
+}
+html[data-ui-template="liquid"] #composeTitleHeading {
+  color: var(--lq-ink) !important;
+  font-size: 1.44rem;
+  font-weight: 850;
+  letter-spacing: -0.03em;
+}
+html[data-ui-template="liquid"] .collapse-chat-btn,
+html[data-ui-template="liquid"] .attach-btn,
+html[data-ui-template="liquid"] .shield-btn {
+  border: none !important;
+  border-radius: 50% !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--lq-ink) !important;
+  transition: transform 0.38s var(--lq-bounce), background 0.2s ease, color 0.2s ease !important;
+}
+html[data-ui-template="liquid"] .collapse-chat-btn { width: 38px !important; height: 38px !important; }
+html[data-ui-template="liquid"] .attach-btn,
+html[data-ui-template="liquid"] .shield-btn { width: 36px !important; height: 36px !important; }
+html[data-ui-template="liquid"] .collapse-chat-btn:hover,
+html[data-ui-template="liquid"] .attach-btn:hover,
+html[data-ui-template="liquid"] .shield-btn:hover {
+  transform: scale(1.14, 0.94) !important;
+  background: var(--lq-gel-soft-hi) !important;
+  color: var(--accent) !important;
+}
+html[data-ui-template="liquid"] .collapse-chat-btn:active,
+html[data-ui-template="liquid"] .attach-btn:active,
+html[data-ui-template="liquid"] .shield-btn:active {
+  transform: scale(1.06, 0.84) !important;
+}
+
+/* Pillowy segmented Compose/Browser tabs inside recessed silicone trough */
+html[data-ui-template="liquid"] .right-col-tabs {
+  background: var(--lq-trough) !important;
+  border: none !important;
+  box-shadow: var(--lq-dome-trough) !important;
+  border-radius: 999px !important;
+  padding: 4px !important;
+}
+html[data-ui-template="liquid"] .right-tab-btn {
+  border: none !important;
+  border-radius: 999px !important;
+  color: var(--lq-mut) !important;
+  transition: transform 0.34s var(--lq-bounce), background 0.22s ease, color 0.2s ease, box-shadow 0.22s ease !important;
+}
+html[data-ui-template="liquid"] .right-tab-btn.active {
+  background: var(--lq-gel-soft-hi) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--accent) !important;
+}
+html[data-ui-template="liquid"] .proj-btn,
+html[data-ui-template="liquid"] .chat-effort-select {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transition: transform 0.34s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .proj-btn { height: 32px; padding: 0 14px; }
+html[data-ui-template="liquid"] .proj-btn:hover { transform: scale(1.05, 0.96); }
+
+/* Deep plush borderless silicone editor trough */
+html[data-ui-template="liquid"] .compose-area .compose-editor {
+  border: none !important;
+  border-radius: 28px !important;
+  background: var(--lq-trough) !important;
+  box-shadow: var(--lq-dome-trough) !important;
+  padding: 1.15rem 1.25rem !important;
+  margin-top: 0.55rem;
+  color: var(--lq-ink) !important;
+  transition: box-shadow 0.32s ease !important;
+}
+html[data-ui-template="liquid"] .compose-area .compose-editor:focus {
+  box-shadow:
+    var(--lq-dome-trough),
+    0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent) !important;
+}
+html[data-ui-template="liquid"] .attach-preview-tray {
+  background: transparent !important;
+  border-top: none !important;
+}
+html[data-ui-template="liquid"] .send-row {
+  gap: 0.4rem !important;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+html[data-ui-template="liquid"] .chat-model-bar {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  justify-content: center;
+  overflow: hidden;
+}
+html[data-ui-template="liquid"] .chat-model-info { min-width: 0; flex: 0 1 auto; }
+html[data-ui-template="liquid"] .chat-model-name { min-width: 0; flex: 1 1 auto; }
+
+/* Chunky 3D glossy liquid send sphere */
+html[data-ui-template="liquid"] .capsule-btn#sendBtn {
+  position: relative;
+  min-width: 42px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  justify-content: center;
+  border: none !important;
+  border-radius: 50% !important;
+  background: var(--lq-cta) !important;
+  color: var(--lq-cta-ink) !important;
+  box-shadow: var(--lq-dome-cta) !important;
+  transition: transform 0.4s var(--lq-bounce), box-shadow 0.24s ease !important;
+}
+html[data-ui-template="liquid"] .capsule-btn#sendBtn:not(.working) svg { stroke: var(--lq-cta-ink) !important; }
+html[data-ui-template="liquid"] .capsule-btn#sendBtn:hover:not(.working) {
+  transform: translateY(-2px) scale(1.12, 0.94) !important;
+}
+html[data-ui-template="liquid"] .capsule-btn#sendBtn:active:not(.working) {
+  transform: scale(1.08, 0.82) !important;
+}
+html[data-ui-template="liquid"] .capsule-btn#sendBtn.working {
+  width: auto;
+  height: 38px;
+  border-radius: 999px !important;
+  padding: 0 14px;
+  background: var(--lq-gel-float) !important;
+  color: var(--lq-ink) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transform: none !important;
+}
+html[data-ui-template="liquid"] .browser-area {
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-trough) !important;
+  box-shadow: var(--lq-dome-trough) !important;
+  overflow: hidden;
+}
+
+/* ========================================================
+   7. EMPTY SESSION HERO — Horizontal Molten Puddle (NOT Glass Orb!)
+   ======================================================== */
+html[data-ui-template="liquid"] .empty-notice {
+  margin: auto !important;
+  align-self: center !important;
+  text-align: center !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 1.5rem 1.2rem !important;
+  max-width: 660px !important;
+  animation: lqJellyIn 0.72s var(--lq-bounce) both !important;
+}
+html[data-ui-template="liquid"] .liquid-hero-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+/* Calm liquid centerpiece: 2 harmonized organic rotating layers + spring-physics metaball edge */
+@keyframes lqGogo {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes lqGogo2 {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(-360deg); }
+}
+@keyframes lqGoHeart {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
+}
+html[data-ui-template="liquid"] .lq-goo-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+html[data-ui-template="liquid"] .lq-puddle {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: clamp(220px, 30vmin, 280px);
+  height: clamp(220px, 30vmin, 280px);
+  margin: 0 auto 28px;
+  cursor: pointer;
+  user-select: none;
+}
+/* Crisp flat-color SVG gooey filter (blur(15px) + contrast(30) equivalent with transparent bg) */
+html[data-ui-template="liquid"] .lq-goo-layer {
+  position: absolute;
+  inset: -96px;
+  filter: url(#lqGoo);
+  -webkit-filter: url(#lqGoo);
+  pointer-events: none;
+  z-index: 0;
+}
+html[data-ui-template="liquid"] .lq-goo-core,
+html[data-ui-template="liquid"] .lq-goo-sat {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  will-change: transform;
+}
+html[data-ui-template="liquid"] .lq-goo-core {
+  width: 48%;
+  height: 48%;
+}
+html[data-ui-template="liquid"] .lq-goo-sat-1 {
+  width: 30%;
+  height: 30%;
+  opacity: 1;
+}
+html[data-ui-template="liquid"] .lq-goo-sat-2 {
+  display: none;
+}
+/* 4 borderless organic liquid layers extending PAST the core — exact same var(--accent) color */
+html[data-ui-template="liquid"] .lq-puddle::after {
+  content: "";
+  position: absolute;
+  top: 20%;
+  left: 25%;
+  width: 30%;
+  height: 15%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 72%);
+  transform: rotate(-28deg);
+  pointer-events: none;
+  z-index: 2;
+}
+html[data-ui-template="liquid"] .lq-ring {
+  position: absolute;
+  inset: -4px;
+  border: none;
+  background: var(--accent);
+  opacity: 0.92;
+  border-radius: 100%;
+  pointer-events: none;
+  z-index: 1;
+  transition: border-radius 1400ms ease, opacity 400ms ease;
+  will-change: transform;
+}
+html[data-ui-template="liquid"][data-theme="light"] .lq-ring {
+  opacity: 0.88;
+}
+html[data-ui-template="liquid"] .lq-ring-1.go {
+  inset: -8px;
+  border-radius: 38% 62% 64% 36% / 44% 38% 62% 56%;
+  opacity: 0.72;
+  animation: lqGogo 10s infinite linear;
+}
+html[data-ui-template="liquid"] .lq-ring-2.go {
+  inset: -3px;
+  border-radius: 62% 38% 42% 58% / 54% 62% 38% 46%;
+  opacity: 0.82;
+  animation: lqGogo2 13s infinite linear;
+}
+html[data-ui-template="liquid"] .lq-ring-3.go {
+  inset: 2px;
+  border-radius: 44% 56% 36% 64% / 60% 42% 58% 40%;
+  opacity: 0.90;
+  animation: lqGogo 15s infinite linear;
+}
+html[data-ui-template="liquid"] .lq-ring-4.go {
+  inset: 6px;
+  border-radius: 58% 42% 62% 38% / 38% 56% 44% 62%;
+  opacity: 1;
+  animation: lqGogo2 11.5s infinite linear;
+}
+html[data-ui-template="liquid"] .lq-puddle-content {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform 600ms ease;
+}
+html[data-ui-template="liquid"] .lq-puddle-content.go-heart {
+  animation: lqGoHeart 2400ms infinite ease-in-out;
+}
+html[data-ui-template="liquid"] .lq-puddle-logo {
+  width: clamp(92px, 12.5vmin, 122px);
+  height: clamp(92px, 12.5vmin, 122px);
+  fill: #ffffff;
+  filter: drop-shadow(0 5px 16px rgba(0, 0, 0, 0.3));
+}
+html[data-ui-template="liquid"] .lq-puddle-tag {
+  font-size: clamp(1.9rem, 3.2vmin, 2.4rem);
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.28);
+  margin-top: -12px;
+}
+html[data-ui-template="liquid"][data-reduced-motion="1"] .lq-ring,
+html[data-ui-template="liquid"][data-reduced-motion="1"] .lq-puddle-content.go-heart,
+html[data-ui-template="liquid"].liquid-hidden .lq-ring,
+html[data-ui-template="liquid"] body.resizing .lq-ring {
+  animation-play-state: paused !important;
+}
+html[data-ui-template="liquid"] .lq-hero-hl {
+  margin: 0;
+  font-size: clamp(32px, 4.4vw, 56px);
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--lq-ink);
+}
+html[data-ui-template="liquid"] .lq-hero-hl em {
+  font-style: normal;
+  background: linear-gradient(95deg, var(--accent), var(--accent2), var(--accent));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lqWaveShift 5.5s linear infinite;
+}
+html[data-ui-template="liquid"] .lq-hero-sub {
+  max-width: 440px;
+  margin: 8px 0 20px;
+  color: var(--lq-mut);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+html[data-ui-template="liquid"] .lq-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  max-width: 580px;
+}
+html[data-ui-template="liquid"] .lq-chip {
+  height: 46px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 999px;
+  background: var(--lq-gel);
+  box-shadow: var(--lq-dome-bubble);
+  color: var(--lq-ink);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  animation: lqJellyIn 0.65s var(--lq-bounce) both calc(0.14s + var(--i) * 0.08s);
+  transition: transform 0.38s var(--lq-bounce), color 0.2s ease, background 0.24s ease;
+}
+html[data-ui-template="liquid"] .lq-chip:hover {
+  transform: translateY(-5px) scale(1.08, 0.94);
+  background: var(--lq-gel-soft-hi);
+  color: var(--accent);
+}
+html[data-ui-template="liquid"] .lq-chip:active {
+  transform: scale(1.06, 0.84);
+}
+html[data-ui-template="liquid"] .empty-proj-picker-wrap { margin-top: 22px; }
+html[data-ui-template="liquid"] .empty-proj-picker-btn {
+  height: 44px;
+  padding: 0 26px;
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-cta) !important;
+  color: var(--lq-cta-ink) !important;
+  box-shadow: var(--lq-dome-cta) !important;
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: transform 0.38s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .empty-proj-picker-btn:hover {
+  transform: translateY(-3px) scale(1.06, 0.95) !important;
+}
+html[data-ui-template="liquid"] .empty-proj-picker-btn svg {
+  stroke: var(--lq-cta-ink) !important;
+}
+
+/* ========================================================
+   8. CHAT STREAM — 3D Gel User Pillows + Soft Agent Puddles
+   ======================================================== */
+html[data-ui-template="liquid"] .messages {
+  max-width: 840px;
+  gap: 1.2rem;
+  padding-bottom: 6rem;
+}
+html[data-ui-template="liquid"] .msg-row.user .bubble {
+  border: none !important;
+  border-radius: 30px 30px 10px 30px !important;
+  background: var(--lq-user-gel) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  padding: 0.98rem 1.32rem !important;
+  color: var(--lq-ink) !important;
+  animation: lqJellyIn 0.44s var(--lq-bounce) both;
+}
+html[data-ui-template="liquid"] body[data-lang="fa"] .msg-row.user .bubble {
+  border-radius: 30px 30px 30px 10px !important;
+}
+html[data-ui-template="liquid"] .msg-row.user.is-sticky-follower .bubble {
+  background: rgba(27, 27, 33, 0.72) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+}
+html[data-ui-template="liquid"][data-theme="light"] .msg-row.user.is-sticky-follower .bubble {
+  background: rgba(250, 249, 245, 0.76) !important;
+}
+/* Agent reply sits inside a soft borderless translucent gel puddle! */
+html[data-ui-template="liquid"] .bubble.agent {
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-gel-puddle) !important;
+  box-shadow:
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.10),
+    inset 0 -3px 10px -4px rgba(0, 0, 0, 0.25),
+    0 12px 30px -18px var(--lq-sh) !important;
+  padding: 1rem 1.28rem !important;
+  max-width: 90% !important;
+  color: var(--lq-ink) !important;
+}
+html[data-ui-template="liquid"] .bubble.agent > .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--lq-gel-soft-hi);
+  color: var(--accent) !important;
+  font-size: 0.68rem;
+  font-weight: 800;
+  margin-bottom: 0.55rem;
+}
+html[data-ui-template="liquid"] .codebox {
+  border: none !important;
+  border-radius: 22px !important;
+  background: var(--lq-trough) !important;
+  box-shadow: var(--lq-dome-trough) !important;
+  overflow: hidden;
+}
+html[data-ui-template="liquid"] .codebox-head {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-bottom: none !important;
+}
+html[data-ui-template="liquid"] .flow-wrap-head,
+html[data-ui-template="liquid"] .diff-pill-btn,
+html[data-ui-template="liquid"] .export-pill-btn {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transition: transform 0.36s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .flow-wrap.has-children .flow-wrap-head:hover,
+html[data-ui-template="liquid"] .diff-pill-btn:hover,
+html[data-ui-template="liquid"] .export-pill-btn:hover {
+  transform: translateY(-2px) scale(1.04, 0.96);
+  background: var(--lq-gel-soft-hi) !important;
+}
+html[data-ui-template="liquid"] .diff-multi-collapse {
+  border: none !important;
+  border-radius: 24px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-panel) !important;
+}
+
+/* ========================================================
+   9. PILLOWY 36px MODALS, GEL SWITCHES, TABS & SILICONE INPUTS
+   ======================================================== */
+html[data-ui-template="liquid"] .modal-overlay .panel,
+html[data-ui-template="liquid"] .terminal-window,
+html[data-ui-template="liquid"] .pv-window,
+html[data-ui-template="liquid"] .skill-modal-box,
+html[data-ui-template="liquid"] .mcp-modal-box,
+html[data-ui-template="liquid"] .mind-modal-window,
+html[data-ui-template="liquid"] .diff-modal-window,
+html[data-ui-template="liquid"] .exported-modal-container,
+html[data-ui-template="liquid"] .image-lightbox-container,
+html[data-ui-template="liquid"] .confirm-dialog,
+html[data-ui-template="liquid"] .sess-menu {
+  border: none !important;
+  border-radius: 32px !important;
+  background: var(--lq-gel-float) !important;
+  box-shadow: var(--lq-dome-panel) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-ui-template="liquid"] .modal-overlay.open .panel,
+html[data-ui-template="liquid"] .modal-overlay.open .pv-window {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+html[data-ui-template="liquid"] .image-lightbox-overlay,
+html[data-ui-template="liquid"] .diff-modal-overlay {
+  background: rgba(5, 5, 8, 0.78) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-ui-template="liquid"] .tabs-rail,
+html[data-ui-template="liquid"] .mcp-modal-tabs {
+  background: var(--lq-rail) !important;
+  border: none !important;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04) !important;
+}
+html[data-ui-template="liquid"] .tab-btn {
+  border: none !important;
+  border-radius: 999px !important;
+  transition: transform 0.34s var(--lq-bounce), background 0.2s ease, box-shadow 0.2s ease !important;
+}
+html[data-ui-template="liquid"] .tab-btn.active {
+  background: var(--lq-gel-soft-hi) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--accent) !important;
+}
+html[data-ui-template="liquid"] .tab-btn:hover:not(.active) {
+  transform: translateX(4px) scale(1.03);
+}
+html[data-ui-template="liquid"] body[data-lang="fa"] .tab-btn:hover:not(.active) {
+  transform: translateX(-4px) scale(1.03);
+}
+
+/* Soft gel popovers & menus */
+html[data-ui-template="liquid"] .proj-pop,
+html[data-ui-template="liquid"] .access-pop,
+html[data-ui-template="liquid"] .decia-ctx-menu,
+html[data-ui-template="liquid"] .decia-select-menu,
+html[data-ui-template="liquid"] .slash-cmd-pop,
+html[data-ui-template="liquid"] .terminal-drawer,
+html[data-ui-template="liquid"] .toast-pill,
+html[data-ui-template="liquid"] .rail-tip,
+html[data-ui-template="liquid"] .pn-ctx-menu,
+html[data-ui-template="liquid"] .pn-add-popover {
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-gel-float) !important;
+  box-shadow: var(--lq-dome-panel) !important;
+}
+html[data-ui-template="liquid"] .toast-pill { border-radius: 999px !important; }
+
+/* Generous inner breathing padding for rounded corners (Liquid) */
+html[data-ui-template="liquid"] .decia-ctx-menu,
+html[data-ui-template="liquid"] .proj-pop,
+html[data-ui-template="liquid"] .decia-select-menu,
+html[data-ui-template="liquid"] .slash-cmd-pop,
+html[data-ui-template="liquid"] .pn-ctx-menu,
+html[data-ui-template="liquid"] .pn-add-popover,
+html[data-ui-template="liquid"] .access-pop,
+html[data-ui-template="liquid"] .ctx-pop {
+  padding: 12px !important;
+}
+html[data-ui-template="liquid"] .sess-menu {
+  padding: 8px !important;
+}
+html[data-ui-template="liquid"] .sess-head {
+  padding: 14px 16px 10px !important;
+}
+html[data-ui-template="liquid"] .sess-list {
+  padding: 6px 10px 14px !important;
+  overflow-x: hidden !important;
+}
+html[data-ui-template="liquid"] .modal-overlay .panel-title,
+html[data-ui-template="liquid"] .terminal-head,
+html[data-ui-template="liquid"] .pv-head,
+html[data-ui-template="liquid"] .skill-modal-head,
+html[data-ui-template="liquid"] .diff-modal-head,
+html[data-ui-template="liquid"] .image-lightbox-header {
+  padding-inline: 1.5rem !important;
+  padding-top: 1.1rem !important;
+  padding-bottom: 0.9rem !important;
+}
+html[data-ui-template="liquid"] .modal-actions {
+  padding: 0.95rem 1.5rem 1.25rem !important;
+}
+html[data-ui-template="liquid"] .tabs-rail {
+  padding: 16px 12px !important;
+}
+html[data-ui-template="liquid"] .confirm-dialog {
+  padding: 1.4rem 1.6rem !important;
+}
+
+/* Volumetric Gel Switch toggles */
+html[data-ui-template="liquid"] .switch .slider {
+  background: var(--lq-trough) !important;
+  border: none !important;
+  box-shadow: var(--lq-dome-trough) !important;
+}
+html[data-ui-template="liquid"] .switch input:checked + .slider {
+  background: var(--lq-cta) !important;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent) !important;
+}
+html[data-ui-template="liquid"] .switch .slider::before {
+  box-shadow: inset 0 2px 3px #ffffff, 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+  transition: transform 0.34s var(--lq-bounce) !important;
+}
+
+/* Pillowy Cards */
+html[data-ui-template="liquid"] .card-box,
+html[data-ui-template="liquid"] .prov-card,
+html[data-ui-template="liquid"] .prov-card-compact,
+html[data-ui-template="liquid"] .mcp-card,
+html[data-ui-template="liquid"] .skill-card,
+html[data-ui-template="liquid"] .rec-mcp-card,
+html[data-ui-template="liquid"] .pv-item {
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-gel-soft) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transition: transform 0.34s var(--lq-bounce), background 0.22s ease !important;
+}
+html[data-ui-template="liquid"] .prov-card-compact:hover,
+html[data-ui-template="liquid"] .mcp-card:hover,
+html[data-ui-template="liquid"] .skill-card:hover,
+html[data-ui-template="liquid"] .rec-mcp-card:hover,
+html[data-ui-template="liquid"] .pv-item:hover {
+  transform: translateY(-3px) scale(1.015);
+  background: var(--lq-gel-soft-hi) !important;
+}
+
+/* Borderless recessed silicone inputs & selects */
+html[data-ui-template="liquid"] .sess-search,
+html[data-ui-template="liquid"] .decia-select-btn,
+html[data-ui-template="liquid"] .auto-time-input,
+html[data-ui-template="liquid"] .create-proj-input,
+html[data-ui-template="liquid"] .create-proj-path-box,
+html[data-ui-template="liquid"] .pv-searchwrap input,
+html[data-ui-template="liquid"] .skill-modal-box input:not([type="checkbox"]):not([type="radio"]),
+html[data-ui-template="liquid"] .skill-modal-box textarea,
+html[data-ui-template="liquid"] .pv-window input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-ui-template="liquid"] .pv-window select,
+html[data-ui-template="liquid"] .terminal-window input:not([type="checkbox"]):not([type="radio"]):not(.term-inline-input),
+html[data-ui-template="liquid"] .terminal-window textarea,
+html[data-ui-template="liquid"] .auto-input,
+html[data-ui-template="liquid"] .auto-textarea,
+html[data-ui-template="liquid"] .modal-overlay .panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-ui-template="liquid"] .modal-overlay .panel textarea,
+html[data-ui-template="liquid"] .modal-overlay .panel select {
+  border: none !important;
+  border-radius: 20px !important;
+  background: var(--lq-trough) !important;
+  box-shadow: var(--lq-dome-trough) !important;
+  color: var(--lq-ink) !important;
+}
+/* Seamless transparent model search input (Cards & Nodes) */
+html[data-ui-template="liquid"] .pv-window .m-search-wrap .m-search-bar input.m-search-input:not([type="checkbox"]):not([type="radio"]),
+html[data-ui-template="liquid"] .m-search-wrap .m-search-bar input.m-search-input,
+html[data-ui-template="liquid"] .m-search-input,
+html[data-ui-template="liquid"] .m-search-bar input {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+html[data-ui-template="liquid"] .sess-row,
+html[data-ui-template="liquid"] .decia-ctx-item,
+html[data-ui-template="liquid"] .proj-item,
+html[data-ui-template="liquid"] .decia-select-opt,
+html[data-ui-template="liquid"] .slash-cmd-item,
+html[data-ui-template="liquid"] .pn-ctx-item {
+  border-radius: 18px !important;
+  transition: transform 0.28s var(--lq-bounce), background 0.18s ease !important;
+}
+html[data-ui-template="liquid"] .sess-row.current,
+html[data-ui-template="liquid"] .decia-ctx-item.selected,
+html[data-ui-template="liquid"] .proj-item.selected,
+html[data-ui-template="liquid"] .decia-select-opt.selected {
+  background: var(--lq-gel-soft-hi) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  color: var(--accent) !important;
+}
+html[data-ui-template="liquid"] .lang-row button,
+html[data-ui-template="liquid"] .prov-view-tabs,
+html[data-ui-template="liquid"] .prov-view-btn,
+html[data-ui-template="liquid"] .auto-sched-seg,
+html[data-ui-template="liquid"] .auto-sched-btn,
+html[data-ui-template="liquid"] .voice-ptt-key-btn,
+html[data-ui-template="liquid"] .sess-tab {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-gel-soft) !important;
+  color: var(--lq-ink) !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+  transition: transform 0.34s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .lang-row button.active,
+html[data-ui-template="liquid"] .prov-view-btn.active,
+html[data-ui-template="liquid"] .auto-sched-btn.active {
+  background: var(--lq-cta) !important;
+  color: var(--lq-cta-ink) !important;
+  box-shadow: var(--lq-dome-cta) !important;
+}
+html[data-ui-template="liquid"] .lang-row button.active svg,
+html[data-ui-template="liquid"] .prov-view-btn.active svg {
+  stroke: var(--lq-cta-ink) !important;
+}
+html[data-ui-template="liquid"] .modal-actions .save,
+html[data-ui-template="liquid"] .btn-prompt-submit,
+html[data-ui-template="liquid"] .unarchive-capsule-btn,
+html[data-ui-template="liquid"] .sess-new {
+  border: none !important;
+  border-radius: 999px !important;
+  background: var(--lq-cta) !important;
+  color: var(--lq-cta-ink) !important;
+  box-shadow: var(--lq-dome-cta) !important;
+  transition: transform 0.36s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .sess-new svg {
+  stroke: var(--lq-cta-ink) !important;
+}
+html[data-ui-template="liquid"] .modal-actions .save:hover,
+html[data-ui-template="liquid"] .btn-prompt-submit:hover,
+html[data-ui-template="liquid"] .unarchive-capsule-btn:hover {
+  transform: translateY(-2px) scale(1.06, 0.94) !important;
+}
+html[data-ui-template="liquid"] .prov-nodes-wrap {
+  border: none !important;
+  border-radius: 26px !important;
+  background: var(--lq-trough) !important;
+  box-shadow: var(--lq-dome-trough) !important;
+}
+html[data-ui-template="liquid"] .pn-pool-hdr-add {
+  border: none !important;
+  border-radius: 50% !important;
+  box-shadow: var(--lq-dome-bubble) !important;
+}
+html[data-ui-template="liquid"] .accent-sw {
+  box-shadow: var(--lq-dome-bubble);
+  transition: transform 0.38s var(--lq-bounce) !important;
+}
+html[data-ui-template="liquid"] .accent-sw:hover,
+html[data-ui-template="liquid"] .accent-sw.sel {
+  transform: scale(1.24, 1.12) !important;
+}
+html[data-ui-template="liquid"][data-reduced-motion="1"] .lq-chip {
+  animation: none !important;
+}
+
+html[data-ui-template="liquid"] .lq-droplet-stage {
+  --lq-tx: 0px; --lq-ty: 0px;
+  --lq-tilt-x: 0deg; --lq-tilt-y: 0deg;
+  --lq-breath: 1;
+  --lq-sh-x: 0px; --lq-sh-y: 16px;
+  --lq-sh-sx: 0.96; --lq-sh-sy: 0.86;
+  --lq-sh-opacity: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(220px, 30vmin, 280px);
+  height: clamp(220px, 30vmin, 280px);
+  perspective: 840px;
+  perspective-origin: 50% 48%;
+  margin: 0 auto 0.2rem;
+}
+html[data-ui-template="liquid"] .lq-droplet-anchor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+html[data-ui-template="liquid"] .lq-droplet-shadow {
+  position: absolute;
+  left: 16%; top: 16%;
+  width: 68%; height: 68%;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  opacity: var(--lq-sh-opacity);
+  transform: translate3d(var(--lq-sh-x), var(--lq-sh-y), 0px) scale(var(--lq-sh-sx), var(--lq-sh-sy));
+  filter: blur(11px);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+}
+html[data-ui-template="liquid"] .lq-droplet-mover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform: perspective(840px) translate3d(var(--lq-tx), var(--lq-ty), 0px) rotateX(var(--lq-tilt-x)) rotateY(var(--lq-tilt-y)) scale(var(--lq-breath));
+  will-change: transform;
+}
+html[data-ui-template="liquid"] .lq-droplet-svg {
+  position: absolute;
+  inset: -110px;
+  width: calc(100% + 220px);
+  height: calc(100% + 220px);
+  pointer-events: none;
+}
+html[data-ui-template="liquid"] .lq-drop-main {
+  fill: var(--accent);
+  stroke: none;
+  fill-rule: nonzero;
+}
+html[data-ui-template="liquid"] .lq-drop-rim {
+  fill: color-mix(in srgb, var(--accent) 72%, #182230);
+  stroke: none;
+  fill-rule: nonzero;
+}
+html[data-ui-template="liquid"] .lq-droplet-logo-wrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 2;
+}
+html[data-ui-template="liquid"] .lq-droplet-logo-wrap .lq-puddle-logo {
+  width: clamp(104px, 14vmin, 134px);
+  height: clamp(104px, 14vmin, 134px);
+  fill: #ffffff;
+  filter: none;
+}
+</style>
+
+<!-- @part:backdrop -->
+<div class="liquid-bg" aria-hidden="true">
+  <div class="lq-pool lq-pool-1"></div>
+  <div class="lq-pool lq-pool-2"></div>
+  <span class="lq-drop" style="--x:8%;--s:24px;--d:20s;--dl:-2s;--dx:28px;--o:0.55"></span>
+  <span class="lq-drop" style="--x:21%;--s:14px;--d:16s;--dl:-8s;--dx:-22px;--o:0.46"></span>
+  <span class="lq-drop" style="--x:37%;--s:30px;--d:25s;--dl:-13s;--dx:34px;--o:0.48"></span>
+  <span class="lq-drop" style="--x:55%;--s:18px;--d:19s;--dl:-5s;--dx:-26px;--o:0.50"></span>
+  <span class="lq-drop" style="--x:72%;--s:26px;--d:23s;--dl:-16s;--dx:24px;--o:0.52"></span>
+  <span class="lq-drop" style="--x:88%;--s:15px;--d:17s;--dl:-1s;--dx:-20px;--o:0.44"></span>
+</div>
+<!-- /@part:backdrop -->
+
+<!-- @part:empty -->
+<div class="liquid-hero-wrap">
+  <div class="lq-droplet-stage" aria-hidden="true">
+    <div class="lq-droplet-anchor" id="lqHeroPuddle">
+      <div class="lq-droplet-shadow" id="lqDropShadow" aria-hidden="true"></div>
+      <div class="lq-droplet-mover" id="lqDropMover">
+        <canvas class="lq-droplet-svg" id="lqDropCanvas" aria-hidden="true"></canvas>
+        <div class="lq-droplet-logo-wrap" aria-hidden="true">
+          <svg class="lq-puddle-logo" viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 78.1 38.5 L 69.6 46.8 L 69.6 50.5 L 68.8 54.6 L 68.0 57.1 L 65.4 61.4 L 63.1 64.0 L 61.0 65.6 L 57.9 67.4 L 55.7 68.3 L 50.3 69.2 L 32.8 69.2 L 32.6 69.0 L 35.2 59.0 L 30.6 56.3 L 26.1 54.8 L 20.4 77.1 L 48.5 77.1 L 53.9 76.8 L 57.3 76.2 L 60.8 75.1 L 64.6 73.4 L 68.2 71.2 L 70.3 69.4 L 73.9 65.5 L 76.5 61.4 L 78.3 56.9 L 79.5 51.1 L 79.6 45.3 L 79.0 41.4 Z"/>
+            <path d="M 72.4 30.5 L 68.9 27.9 L 66.5 26.7 L 63.2 25.5 L 58.5 24.6 L 50.6 24.5 L 9.1 25.0 L 32.8 27.6 L 33.1 27.9 L 31.9 31.3 L 18.8 32.5 L 37.4 34.3 L 38.5 34.6 L 31.2 35.4 L 28.6 45.1 L 39.2 43.6 L 41.9 33.4 L 56.7 33.4 L 60.4 34.3 L 64.0 36.1 Z"/>
+            <path d="M 94.8 22.9 L 89.0 24.7 L 83.3 27.1 L 78.3 29.5 L 72.4 32.9 L 66.7 36.7 L 60.0 41.9 L 54.4 46.8 L 48.1 52.7 L 40.7 45.4 L 13.1 49.4 L 5.2 50.8 L 10.1 50.7 L 18.5 51.2 L 25.2 52.3 L 29.7 53.7 L 33.8 55.6 L 37.7 58.1 L 42.6 62.2 L 48.1 67.8 L 64.5 49.3 L 75.5 37.9 L 81.2 32.8 L 85.8 29.0 Z"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+  <h2 class="lq-hero-hl"><span lang-en>Pour a <em>thought</em>.</span><span lang-fa>ایده‌ات را <em>بنویس</em>.</span></h2>
+  <p class="lq-hero-sub"><span lang-en>Pick a droplet below or write your first prompt to begin.</span><span lang-fa>یکی از گزینه‌های زیر را بزن یا اولین پیامت را بنویس.</span></p>
+  <div class="lq-hero-chips">
+    <button type="button" class="lq-chip" style="--i:0" onclick="useGlassHeroPrompt(this)"><span lang-en>Explain this codebase</span><span lang-fa>توضیح ساختار کد پروژه</span></button>
+    <button type="button" class="lq-chip" style="--i:1" onclick="useGlassHeroPrompt(this)"><span lang-en>Find and fix a bug</span><span lang-fa>بررسی و رفع یک خطا</span></button>
+    <button type="button" class="lq-chip" style="--i:2" onclick="useGlassHeroPrompt(this)"><span lang-en>Plan a new feature</span><span lang-fa>طراحی یک قابلیت جدید</span></button>
+  </div>
+</div>
+<!-- /@part:empty -->
+
+
+
+<script>
+/* ========================================================
+   LIQUID UI TEMPLATE ([data-ui-template="liquid"])
+   2.5D Flat Water Droplet synced to theme accent + centered Decia logo.
+   ======================================================== */
+const LIQUID_PILL_SHOW_DELAY = 320;
+const LIQUID_EXPAND_FOCUS_DELAY = 400;
+
+const LIQUID_EMPTY_NOTICE_HTML = `<div class="liquid-hero-wrap"><div class="lq-droplet-stage" aria-hidden="true"><div class="lq-droplet-anchor" id="lqHeroPuddle"><div class="lq-droplet-shadow" id="lqDropShadow" aria-hidden="true"></div><div class="lq-droplet-mover" id="lqDropMover"><canvas class="lq-droplet-svg" id="lqDropCanvas" aria-hidden="true"></canvas><div class="lq-droplet-logo-wrap" aria-hidden="true"><svg class="lq-puddle-logo" viewBox="0 0 100 100" aria-hidden="true"><path d="M 78.1 38.5 L 69.6 46.8 L 69.6 50.5 L 68.8 54.6 L 68.0 57.1 L 65.4 61.4 L 63.1 64.0 L 61.0 65.6 L 57.9 67.4 L 55.7 68.3 L 50.3 69.2 L 32.8 69.2 L 32.6 69.0 L 35.2 59.0 L 30.6 56.3 L 26.1 54.8 L 20.4 77.1 L 48.5 77.1 L 53.9 76.8 L 57.3 76.2 L 60.8 75.1 L 64.6 73.4 L 68.2 71.2 L 70.3 69.4 L 73.9 65.5 L 76.5 61.4 L 78.3 56.9 L 79.5 51.1 L 79.6 45.3 L 79.0 41.4 Z"/><path d="M 72.4 30.5 L 68.9 27.9 L 66.5 26.7 L 63.2 25.5 L 58.5 24.6 L 50.6 24.5 L 9.1 25.0 L 32.8 27.6 L 33.1 27.9 L 31.9 31.3 L 18.8 32.5 L 37.4 34.3 L 38.5 34.6 L 31.2 35.4 L 28.6 45.1 L 39.2 43.6 L 41.9 33.4 L 56.7 33.4 L 60.4 34.3 L 64.0 36.1 Z"/><path d="M 94.8 22.9 L 89.0 24.7 L 83.3 27.1 L 78.3 29.5 L 72.4 32.9 L 66.7 36.7 L 60.0 41.9 L 54.4 46.8 L 48.1 52.7 L 40.7 45.4 L 13.1 49.4 L 5.2 50.8 L 10.1 50.7 L 18.5 51.2 L 25.2 52.3 L 29.7 53.7 L 33.8 55.6 L 37.7 58.1 L 42.6 62.2 L 48.1 67.8 L 64.5 49.3 L 75.5 37.9 L 81.2 32.8 L 85.8 29.0 Z"/></svg></div></div></div></div><h2 class="lq-hero-hl"><span lang-en>Pour a <em>thought</em>.</span><span lang-fa>ایده‌ات را <em>بنویس</em>.</span></h2><p class="lq-hero-sub"><span lang-en>Pick a droplet below or write your first prompt to begin.</span><span lang-fa>یکی از گزینه‌های زیر را بزن یا اولین پیامت را بنویس.</span></p><div class="lq-hero-chips"><button type="button" class="lq-chip" style="--i:0" onclick="useGlassHeroPrompt(this)"><span lang-en>Explain this codebase</span><span lang-fa>توضیح ساختار کد پروژه</span></button><button type="button" class="lq-chip" style="--i:1" onclick="useGlassHeroPrompt(this)"><span lang-en>Find and fix a bug</span><span lang-fa>بررسی و رفع یک خطا</span></button><button type="button" class="lq-chip" style="--i:2" onclick="useGlassHeroPrompt(this)"><span lang-en>Plan a new feature</span><span lang-fa>طراحی یک قابلیت جدید</span></button></div></div>`;
+
+let _liquidHiddenBound = false;
+let _liquidProximityBound = false;
+
+function _bindLiquidHeroProximity() {
+  if (_liquidProximityBound) return;
+  _liquidProximityBound = true;
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const fmt = (v) => v.toFixed(2);
+  const RB = 78;
+  const N = 72;
+  const state = {
+    x: 0, y: 0, vx: 0, vy: 0,
+    sx: 0, sy: 0, svx: 0, svy: 0,
+    cap: 0, capV: 0,
+    tipX: 0, tipY: 0, tvx: 0, tvy: 0,
+    thin: 0,
+    gripOn: false, exiting: false, wasExiting: false, g: 0,
+    mx: 0, my: 0, mvx: 0, mvy: 0, lastMx: 0, lastMy: 0, hasMouse: false,
+    tiltX: 0, tiltY: 0, time: 0
+  };
+  const updatePtr = (clientX, clientY) => {
+    const anchor = document.getElementById('lqHeroPuddle');
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = clientX - (rect.left + rect.width / 2);
+    const ny = clientY - (rect.top + rect.height / 2);
+    if (!state.hasMouse) { state.lastMx = nx; state.lastMy = ny; state.hasMouse = true; }
+    state.mx = nx; state.my = ny;
+  };
+  window.addEventListener('pointermove', (e) => updatePtr(e.clientX, e.clientY), { passive: true });
+  window.addEventListener('pointerdown', (e) => updatePtr(e.clientX, e.clientY), { passive: true });
+  const releasePtr = () => { state.hasMouse = false; state.gripOn = false; state.exiting = false; state.mvx = 0; state.mvy = 0; };
+  document.addEventListener('pointerleave', releasePtr);
+  window.addEventListener('blur', releasePtr);
+
+  const buildBody = (t, U) => {
+    let d = '';
+    for (let i = 0; i < N; i++) {
+      const th = (i / N) * Math.PI * 2;
+      const c = Math.cos(th), s = Math.sin(th);
+      const wob =
+        0.022 * Math.sin(2 * th + 1.7 * t) +
+        0.018 * Math.cos(3 * th - 2.1 * t) +
+        0.010 * Math.sin(5 * th + 3.1 * t) +
+        0.030 * s;
+      const r = RB * (1 + wob) * (1 + state.cap * 0.012) + (state.sx * c + state.sy * s) * U * 0.25;
+      d += (i === 0 ? 'M' : 'L') + fmt(c * r) + ' ' + fmt(s * r);
+    }
+    return d + 'Z';
+  };
+  const buildPod = (Px, Py, L, thin) => {
+    if (L < 3) return '';
+    const dx = Px / L, dy = Py / L, nx = -dy, ny = dx;
+    const rb = RB * lerp(0.56, 0.44, thin * 0.5);
+    const rt = RB * lerp(0.24, 0.055, thin);
+    const B1x = nx * rb, B1y = ny * rb, B2x = -nx * rb, B2y = -ny * rb;
+    const T1x = Px + nx * rt, T1y = Py + ny * rt, T2x = Px - nx * rt, T2y = Py - ny * rt;
+    const c1Pull = L * lerp(0.45, 0.38, thin), c2Back = L * lerp(0.28, 0.42, thin), neck = lerp(1.0, 0.52, thin);
+    const C1x = B1x * lerp(0.95, 0.72, thin) + dx * c1Pull, C1y = B1y * lerp(0.95, 0.72, thin) + dy * c1Pull;
+    const C2x = Px + nx * (rt * neck) - dx * c2Back, C2y = Py + ny * (rt * neck) - dy * c2Back;
+    const D1x = B2x * lerp(0.95, 0.72, thin) + dx * c1Pull, D1y = B2y * lerp(0.95, 0.72, thin) + dy * c1Pull;
+    const D2x = Px - nx * (rt * neck) - dx * c2Back, D2y = Py - ny * (rt * neck) - dy * c2Back;
+    return `M${fmt(B1x)} ${fmt(B1y)}C${fmt(C1x)} ${fmt(C1y)} ${fmt(C2x)} ${fmt(C2y)} ${fmt(T1x)} ${fmt(T1y)}A${fmt(rt)} ${fmt(rt)} 0 0 0 ${fmt(T2x)} ${fmt(T2y)}C${fmt(D2x)} ${fmt(D2y)} ${fmt(D1x)} ${fmt(D1y)} ${fmt(B2x)} ${fmt(B2y)}Z`;
+  };
+
+  let prevTs = performance.now();
+  const tick = (now) => {
+    const dt = Math.min((now - prevTs) / 1000, 0.033);
+    prevTs = now;
+    if (document.documentElement.getAttribute('data-ui-template') !== 'liquid' || document.hidden) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    const anchor = document.getElementById('lqHeroPuddle');
+    const stage = anchor ? anchor.closest('.lq-droplet-stage') : null;
+    const canvas = document.getElementById('lqDropCanvas');
+    if (!anchor || !stage || !canvas) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    state.time += dt;
+    const t = state.time;
+    const half = (anchor.offsetWidth / 2) || 120;
+    const U = 100 / half;
+    const dropR = half * (RB / 100);
+    const engage = dropR * 0.96;
+    const escape = half * 1.75;
+    const tipMax = half * 1.16;
+    const bodyPull = half * 0.075;
+
+    if (state.hasMouse) {
+      const k = 1 - Math.exp(-18 * dt);
+      const ivx = (state.mx - state.lastMx) / Math.max(dt, 1e-3);
+      const ivy = (state.my - state.lastMy) / Math.max(dt, 1e-3);
+      state.mvx = lerp(state.mvx, ivx, k);
+      state.mvy = lerp(state.mvy, ivy, k);
+      state.lastMx = state.mx; state.lastMy = state.my;
+    } else {
+      state.mvx *= Math.exp(-12 * dt);
+      state.mvy *= Math.exp(-12 * dt);
+    }
+
+    const dx = state.mx - state.x, dy = state.my - state.y;
+    const dist = Math.hypot(dx, dy);
+    const ux = dist > 0.5 ? dx / dist : 0, uy = dist > 0.5 ? dy / dist : 0;
+    const radialVel = dist > 0.5 ? (state.mvx * ux + state.mvy * uy) : 0;
+
+    if (state.hasMouse && dist < engage) state.gripOn = true;
+    else if (!state.hasMouse || dist > escape) { state.gripOn = false; state.exiting = false; }
+
+    if (state.gripOn) {
+      if ((radialVel > 5 && dist > dropR * 0.25) || dist > dropR * 1.04) state.exiting = true;
+      else if (dist < dropR * 0.3 && radialVel < -5) state.exiting = false;
+    }
+    if (state.wasExiting && !state.exiting) state.capV += 46;
+    state.wasExiting = state.exiting;
+
+    const activeFollow = state.gripOn && state.exiting;
+    state.g += ((activeFollow ? 1 : 0) - state.g) * (1 - Math.exp(-(activeFollow ? 16 : 22) * dt));
+    const targetThin = activeFollow ? smoothstep(dropR * 0.85, escape * 0.96, dist) : 0;
+    state.thin = lerp(state.thin, targetThin, 1 - Math.exp(-(activeFollow ? 14 : 18) * dt));
+
+    const tipLen = activeFollow ? Math.min(dist * 0.88, tipMax) * smoothstep(dropR * 0.28, dropR * 0.95, dist) : 0;
+    const tipK = activeFollow ? 150 : 280, tipC = activeFollow ? 14 : 16;
+    state.tvx += ((ux * tipLen - state.tipX) * tipK - state.tvx * tipC) * dt;
+    state.tvy += ((uy * tipLen - state.tipY) * tipK - state.tvy * tipC) * dt;
+    state.tipX += state.tvx * dt; state.tipY += state.tvy * dt;
+
+    const bs = activeFollow ? Math.min(bodyPull, dist * 0.08) * state.g : 0;
+    const bodyK = activeFollow ? 75 : 155, bodyC = activeFollow ? 10 : 8.5;
+    state.vx += ((ux * bs - state.x) * bodyK - state.vx * bodyC) * dt;
+    state.vy += ((uy * bs - state.y) * bodyK - state.vy * bodyC) * dt;
+    state.x += state.vx * dt; state.y += state.vy * dt;
+
+    const sTX = state.x * 0.5 + state.tipX * 0.14, sTY = state.y * 0.5 + state.tipY * 0.14;
+    state.svx += ((sTX - state.sx) * 210 - state.svx * 5.8) * dt;
+    state.svy += ((sTY - state.sy) * 210 - state.svy * 5.8) * dt;
+    state.sx += state.svx * dt; state.sy += state.svy * dt;
+
+    state.capV += (-state.cap * 290 - state.capV * 5.4) * dt;
+    state.cap += state.capV * dt;
+
+    const bodyD = buildBody(t, U);
+    const Px = state.tipX * U, Py = state.tipY * U, L = Math.hypot(Px, Py);
+    const podD = buildPod(Px, Py, L, state.thin);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = canvas.clientWidth || (half * 2 + 220);
+    const cssH = canvas.clientHeight || (half * 2 + 220);
+    const bw = Math.max(1, Math.round(cssW * dpr));
+    const bh = Math.max(1, Math.round(cssH * dpr));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const accent = (rootStyle.getPropertyValue('--accent') || '#f59e0b').trim() || '#f59e0b';
+      const rimColor = accent;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bw, bh);
+      // Scale from SVG units (viewBox -100..100 maps to anchor width = 2 * half px)
+      const pxPerUnit = (half / 100) * dpr;
+      ctx.setTransform(pxPerUnit, 0, 0, pxPerUnit, bw / 2, bh / 2);
+      const pBody = new Path2D(bodyD);
+      const pPod = podD ? new Path2D(podD) : null;
+      // Rim pass (shifted down 4.5 SVG units, darkened subtly with a single translucent shade)
+      ctx.save();
+      ctx.translate(0, 4.5);
+      ctx.fillStyle = rimColor;
+      ctx.fill(pBody, 'nonzero');
+      if (pPod) ctx.fill(pPod, 'nonzero');
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(-250, -250, 500, 500);
+      ctx.restore();
+      // Main body pass (solid accent — zero internal seams!)
+      ctx.fillStyle = accent;
+      ctx.fill(pBody, 'nonzero');
+      if (pPod) ctx.fill(pPod, 'nonzero');
+    }
+
+    const targetTiltY = clamp(state.x * 0.22 + state.sx * 0.9, -11, 11) + Math.sin(t * 1.5) * 0.7;
+    const targetTiltX = clamp(-state.y * 0.22 - state.sy * 0.9, -11, 11) + Math.cos(t * 1.35) * 0.7;
+    state.tiltX = lerp(state.tiltX, targetTiltX, 1 - Math.exp(-12 * dt));
+    state.tiltY = lerp(state.tiltY, targetTiltY, 1 - Math.exp(-12 * dt));
+    const breath = 1 + Math.sin(t * 2.0) * 0.009 + Math.sin(t * 3.3 + 0.6) * 0.004;
+
+    const disp = Math.hypot(state.x, state.y);
+    const shX = state.x * 0.9, shY = 15 + state.y * 0.9;
+    const shSx = 1 + L * 0.0015 - disp * 0.002, shSy = 1 - L * 0.0008;
+    const shOpacity = clamp(1 - disp * 0.0025 - L * 0.001, 0.72, 1);
+
+    const s = stage.style;
+    s.setProperty('--lq-tx', `${(state.x + Math.sin(t * 1.6) * 0.4).toFixed(2)}px`);
+    s.setProperty('--lq-ty', `${(state.y + Math.cos(t * 1.4) * 0.4).toFixed(2)}px`);
+    s.setProperty('--lq-tilt-x', `${state.tiltX.toFixed(2)}deg`);
+    s.setProperty('--lq-tilt-y', `${state.tiltY.toFixed(2)}deg`);
+    s.setProperty('--lq-breath', breath.toFixed(4));
+    s.setProperty('--lq-sh-x', `${shX.toFixed(2)}px`);
+    s.setProperty('--lq-sh-y', `${shY.toFixed(2)}px`);
+    s.setProperty('--lq-sh-sx', clamp(shSx, 0.7, 1.3).toFixed(4));
+    s.setProperty('--lq-sh-sy', clamp(shSy, 0.7, 1.1).toFixed(4));
+    s.setProperty('--lq-sh-opacity', shOpacity.toFixed(3));
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function syncLiquidEffects() {
+  const isLiquid = document.documentElement.getAttribute('data-ui-template') === 'liquid';
+  const modalOpen = Boolean(document.getElementById('modal')?.classList.contains('open'));
+  document.documentElement.classList.toggle('liquid-modal-open', isLiquid && modalOpen);
+
+  if (isLiquid) {
+    _bindLiquidHeroProximity();
+    if (!_liquidHiddenBound) {
+      _liquidHiddenBound = true;
+      document.addEventListener('visibilitychange', () => {
+        const active = document.documentElement.getAttribute('data-ui-template') === 'liquid';
+        document.documentElement.classList.toggle('liquid-hidden', active && document.hidden);
+      });
+    }
+  } else {
+    document.documentElement.classList.remove('liquid-hidden');
+  }
+}
+
+function liquidComposeCollapse(col) {
+  const curW = Math.max(320, Math.round(col.getBoundingClientRect().width) || 340);
+  COMPOSE_SAVED_PX = curW;
+  col.style.setProperty('--lq-ci-w', curW + 'px');
+  col.style.flex = '0 0 ' + curW + 'px';
+  col.style.width = curW + 'px';
+  col.style.minWidth = '0px';
+  col.style.maxWidth = curW + 'px';
+  void col.offsetWidth;
+  col.style.flex = '';
+  col.style.width = '';
+  col.style.minWidth = '';
+  col.style.maxWidth = '';
+}
+
+function liquidComposeCollapseCleanup(col) {
+  _composeAnimTimer = setTimeout(() => {
+    _composeAnimTimer = null;
+    if (col.classList.contains('collapsed')) {
+      col.style.removeProperty('--lq-ci-w');
+    }
+  }, 660);
+}
+
+function liquidComposeExpand(col, div) {
+  const appEl = document.querySelector('.app');
+  const totalW = (appEl && appEl.clientWidth) || window.innerWidth;
+  let targetW = COMPOSE_SAVED_PX;
+  if (!targetW || targetW < 320) {
+    const m = COMPOSE_SAVED_FLEX && COMPOSE_SAVED_FLEX.match(/([\d.]+)%/);
+    targetW = m ? Math.round((parseFloat(m[1]) / 100) * totalW) : Math.round(totalW * 0.24);
+  }
+  targetW = Math.max(320, Math.min(Math.round(totalW * 0.5) - 4, targetW));
+  COMPOSE_SAVED_PX = targetW;
+  col.style.setProperty('--lq-ci-w', targetW + 'px');
+  void col.offsetWidth;
+  col.classList.remove('collapsed');
+  document.body.classList.remove('compose-collapsed');
+  if (div) div.classList.remove('collapsed');
+  col.style.minWidth = '0px';
+  col.style.flex = '0 0 ' + targetW + 'px';
+  col.style.width = targetW + 'px';
+  col.style.maxWidth = targetW + 'px';
+  _composeAnimTimer = setTimeout(() => {
+    _composeAnimTimer = null;
+    if (!col.classList.contains('collapsed')) {
+      col.style.minWidth = '';
+      col.style.width = '';
+      col.style.maxWidth = '';
+      col.style.removeProperty('--lq-ci-w');
+      col.style.flex = COMPOSE_SAVED_FLEX || '';
+    }
+  }, 650);
+}
+</script>

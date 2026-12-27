@@ -18,6 +18,98 @@ pub struct CachedFile {
 
 static FILE_CACHE: RwLock<Option<HashMap<PathBuf, CachedFile>>> = RwLock::new(None);
 
+/// Extract a compact, zero-token structural outline (line numbers + top-level signatures)
+/// for the unread tail of a large file so the model can jump straight to the right range.
+pub fn extract_file_outline(lines: &[&str], from_line_idx: usize, ext: &str, max_items: usize) -> String {
+    let mut all_items: Vec<String> = Vec::new();
+    let is_py = matches!(ext, "py");
+    let is_md = matches!(ext, "md" | "markdown");
+    let is_css = matches!(ext, "css" | "scss" | "less");
+    let is_html = matches!(ext, "html" | "htm" | "xml" | "svg");
+
+    for (idx, raw) in lines.iter().enumerate().skip(from_line_idx) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("/*") {
+            continue;
+        }
+        let indent = raw.len() - raw.trim_start().len();
+        let matched = if is_md {
+            trimmed.starts_with('#')
+        } else if is_css {
+            indent <= 2 && trimmed.ends_with('{') && !trimmed.starts_with('@')
+        } else if is_html {
+            trimmed.starts_with("<section") || trimmed.starts_with("<div id=") || trimmed.starts_with("<main")
+        } else if is_py {
+            indent <= 4
+                && (trimmed.starts_with("def ")
+                    || trimmed.starts_with("async def ")
+                    || trimmed.starts_with("class "))
+        } else {
+            // Rust, JS/TS, Go, C/C++, Java, C# (focus on structural symbols, skip noisy local consts)
+            (indent <= 4)
+                && (trimmed.starts_with("pub fn ")
+                    || trimmed.starts_with("pub async fn ")
+                    || trimmed.starts_with("async fn ")
+                    || trimmed.starts_with("fn ")
+                    || trimmed.starts_with("pub(crate) fn ")
+                    || trimmed.starts_with("pub(crate) async fn ")
+                    || trimmed.starts_with("pub struct ")
+                    || trimmed.starts_with("struct ")
+                    || trimmed.starts_with("pub enum ")
+                    || trimmed.starts_with("enum ")
+                    || trimmed.starts_with("impl ")
+                    || trimmed.starts_with("impl<")
+                    || trimmed.starts_with("pub trait ")
+                    || trimmed.starts_with("trait ")
+                    || trimmed.starts_with("pub mod ")
+                    || trimmed.starts_with("function ")
+                    || trimmed.starts_with("async function ")
+                    || trimmed.starts_with("export function ")
+                    || trimmed.starts_with("export async function ")
+                    || trimmed.starts_with("export class ")
+                    || trimmed.starts_with("export default ")
+                    || trimmed.starts_with("class ")
+                    || trimmed.starts_with("interface ")
+                    || trimmed.starts_with("type ")
+                    || trimmed.starts_with("func "))
+        };
+        if !matched {
+            continue;
+        }
+        // Keep outline compact: strip parameter bodies / braces after '(' or '{'
+        let compact = trimmed
+            .split('(')
+            .next()
+            .unwrap_or(trimmed)
+            .split('{')
+            .next()
+            .unwrap_or(trimmed)
+            .trim();
+        let sig: String = compact.chars().take(60).collect();
+        all_items.push(format!("L{}: {}", idx + 1, sig));
+    }
+
+    if all_items.is_empty() {
+        return String::new();
+    }
+
+    // If the file has more symbols than max_items, sample evenly across the entire file
+    // so later sections (e.g. L4000-L6900) are visible alongside earlier ones.
+    let cap = max_items.max(10);
+    let mut selected: Vec<String> = Vec::new();
+    let total_found = all_items.len();
+    if total_found <= cap {
+        selected = all_items;
+    } else {
+        for i in 0..cap {
+            let pos = i * (total_found - 1) / (cap - 1);
+            selected.push(all_items[pos].clone());
+        }
+        selected.push(format!("... (sampled {} of {} symbols through L{})", cap, total_found, lines.len()));
+    }
+    selected.join("\n")
+}
+
 pub fn cached_read_to_string(path: &Path) -> std::io::Result<String> {
     let meta = fs::metadata(path)?;
     let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -273,24 +365,6 @@ pub static TOOLS: &[ToolSpec] = &[
         args: &[],
     },
     ToolSpec {
-        name: "clipboard_read",
-        desc: "Read and show the current text stored in the system clipboard",
-        dir_pick: false,
-        args: &[],
-    },
-    ToolSpec {
-        name: "clipboard_write",
-        desc: "Put a text fragment onto the system clipboard (copy to clipboard)",
-        dir_pick: false,
-        args: &[ArgSpec::value(
-            "text",
-            true,
-            "Look at the user's message in state.content. Choose the fragment the user wants placed onto the CLIPBOARD — usually introduced by 'copy to clipboard', 'put on clipboard'. Choose MISSING only if it cannot be identified.",
-            "MISSING",
-            "The clipboard text cannot be identified from the message",
-        )],
-    },
-    ToolSpec {
         name: "run_terminal_command",
         desc: "Execute a terminal / shell command in the project workspace (run python, bash, node, npm, cargo, pip, git, execute tests or scripts, compile, run command)",
         dir_pick: false,
@@ -304,27 +378,27 @@ pub static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "manage_automation",
-        desc: "Create, view, toggle, or delete scheduled automation loops for the current session (e.g. running prompts or health checks every 10 minutes, 1 hour, or daily). Use when the user asks to schedule tasks, run periodic checks, or set recurring loops.",
+        desc: "Create, update, view, toggle, or delete scheduled automation loops for the current session (interval >= 5 minutes or daily at a specific 24h local time HH:MM). Use when the user asks to schedule tasks, run periodic checks, or trigger at a daily time.",
         dir_pick: false,
         args: &[
             ArgSpec::value(
                 "action",
                 false,
-                "Action to perform: 'create', 'list', 'toggle', or 'delete'. Defaults to 'create' when user wants to schedule or automate a task.",
+                "Action to perform: 'create', 'update', 'list', 'toggle', or 'delete'. Defaults to 'create' when user wants to schedule or automate a task.",
                 "EMPTY_CONTENT",
                 "Default action is create",
             ),
             ArgSpec::value(
                 "name",
                 false,
-                "Name or title of the automation loop",
+                "Name/title (or ID for update/toggle/delete) of the automation loop",
                 "MISSING",
                 "Missing name",
             ),
             ArgSpec::value(
                 "interval_mins",
                 false,
-                "Interval in minutes (minimum 5 minutes)",
+                "Interval in minutes (minimum 5 minutes), or 24h time like '09:30' for daily mode",
                 "MISSING",
                 "Missing interval",
             ),
@@ -341,6 +415,20 @@ pub static TOOLS: &[ToolSpec] = &[
                 "Optional maximum execution count before auto-deleting. Leave empty for unlimited.",
                 "EMPTY_CONTENT",
                 "Unlimited runs",
+            ),
+            ArgSpec::value(
+                "schedule_type",
+                false,
+                "Schedule mode: 'interval' or 'daily'.",
+                "EMPTY_CONTENT",
+                "interval",
+            ),
+            ArgSpec::value(
+                "daily_time",
+                false,
+                "Optional 24-hour local system time in HH:MM format (e.g. '09:30', '21:00') for daily mode.",
+                "EMPTY_CONTENT",
+                "",
             ),
         ],
     },
@@ -543,7 +631,7 @@ pub static TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "advisor",
-        desc: "Consult the stronger Advisor model for strategic guidance on complex decisions, architecture, or difficult debugging. The Advisor never runs tools or replies directly to the user; it returns concise guidance so you can continue executing.",
+        desc: "Consult stronger Advisor for an upfront 5-plan roadmap on non-trivial tasks or mid-task guidance.",
         dir_pick: false,
         args: &[ArgSpec::value(
             "question",
@@ -940,6 +1028,9 @@ pub fn merge_file_diffs(first: &serde_json::Value, latest: &serde_json::Value) -
                 arr.iter()
                     .filter_map(|ln| {
                         let kind = ln.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+                        if kind == "hunk" {
+                            return None;
+                        }
                         let ok = if keep_old {
                             matches!(kind, "normal" | "del" | "mod-old")
                         } else {
@@ -2162,6 +2253,103 @@ pub fn run_git_checkout(target: &str, session_id: &str) -> Result<String, String
 
 pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String, String> {
     match tool {
+        "dap_fs" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid dap_fs JSON: {}", e))?;
+            crate::dap::dap_fs_for_session(session_id, &val)
+        }
+        "dap_clip" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid dap_clip JSON: {}", e))?;
+            crate::dap::dap_clip_for_session(session_id, &val)
+        }
+        "dap_app" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid dap_app JSON: {}", e))?;
+            crate::dap::dap_app_for_session(session_id, &val)
+        }
+        "dap_sys" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid dap_sys JSON: {}", e))?;
+            crate::dap::dap_sys_for_session(session_id, &val)
+        }
+        "dap_overview" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let scope = args.first().map(String::as_str).unwrap_or("windows");
+            crate::dap::dap_overview_for_session(session_id, scope)
+        }
+        "dap_observe" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let scope = args.first().map(String::as_str).unwrap_or("active");
+            let full = args
+                .get(1)
+                .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
+                .unwrap_or(false);
+            crate::dap::dap_observe_for_session(session_id, scope, full)
+        }
+        "dap_act" => {
+            if !crate::storage::read_settings().is_dap_enabled() {
+                return Err("DAP (Decia AutoPilot) built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let action: crate::dap::DapAction = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid dap_act JSON: {}", e))?;
+            crate::dap::dap_act_for_session(session_id, &action)
+        }
+        "writer_read" => {
+            if !crate::storage::read_settings().is_writer_enabled() {
+                return Err("Decia Writer built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid writer_read JSON: {}", e))?;
+            crate::builtins::decia_writer::writer_read_for_session(session_id, &val)
+        }
+        "writer_edit" => {
+            if !crate::storage::read_settings().is_writer_enabled() {
+                return Err("Decia Writer built-in skill is disabled.".to_string());
+            }
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            let val: serde_json::Value = serde_json::from_str(raw_json)
+                .map_err(|e| format!("invalid writer_edit JSON: {}", e))?;
+            crate::builtins::decia_writer::writer_edit_for_session(session_id, &val)
+        }
+        "remember" => {
+            let rule = args.first().map(|s| s.trim()).unwrap_or("");
+            let len = rule.chars().count();
+            if len < 5 || len > 200 {
+                return Err("rule must be 5..200 characters".to_string());
+            }
+            let proj_dir = crate::projects::session_project_path(session_id);
+            let pname = crate::projects::session_project(session_id);
+            crate::projects::ensure_project_memory(&proj_dir, &pname);
+            let (committed, _) = crate::projects::propose_or_commit_rule(&proj_dir, rule);
+            if committed {
+                Ok("Saved rule to DECIA.md.".to_string())
+            } else {
+                Ok("Added rule to Pending Rules (awaiting user approval).".to_string())
+            }
+        }
         "git_status" => {
             run_git_status(session_id)
         }
@@ -2199,48 +2387,49 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
             } else {
                 std::path::PathBuf::from(".")
             };
-            let mut sections: Vec<String> = Vec::new();
-            if bm25_on {
-                let report = crate::indexer::smart_code_search(&root, query, 5);
-                if !report.results.is_empty() {
-                    let tier_note = if report.hybrid_used {
-                        format!(
-                            "_Index Tier: Hybrid QMD (BM25 + Local Vector RRF — {} files)_",
-                            report.file_count
-                        )
-                    } else {
-                        match report.tier {
-                            crate::indexer::ProjectComplexityTier::Level1Small => format!(
-                                "_Index Tier: Level 1 (Direct Fast Scan — {} files)_",
-                                report.file_count
-                            ),
-                            crate::indexer::ProjectComplexityTier::Level2Large => format!(
-                                "_Index Tier: Level 2 (Persistent SQLite FTS5 — {} files, {} synced)_",
-                                report.file_count, report.changed_files
-                            ),
-                        }
-                    };
-                    sections.push(format!(
-                        "{}\n{}",
-                        tier_note,
-                        crate::indexer::format_code_search_results(&report.results, query)
-                    ));
-                }
-            }
+            let mut lines_out: Vec<String> = Vec::new();
+            let mut seen_locs: std::collections::HashSet<String> = std::collections::HashSet::new();
             if struct_on {
                 let syms = crate::symbols::locate_symbol_in_dir(&root, query);
-                if !syms.is_empty() {
-                    let mut s_out = format!("### Structural Symbol Matches for '{}' ({} found):\n", query, syms.len());
-                    for m in syms.iter().take(10) {
-                        s_out.push_str(&format!("- `{}` ({}) — `{}:{}`\n  `{}`\n", m.name, m.kind, m.file, m.line, m.preview));
+                for m in syms.iter().take(6) {
+                    let key = format!("{}:{}", m.file, m.line);
+                    if seen_locs.insert(key) {
+                        let prev: String = m.preview.trim().chars().take(120).collect();
+                        lines_out.push(format!("- {}:{} [{} {}] {}", m.file, m.line, m.kind, m.name, prev));
                     }
-                    sections.push(s_out);
                 }
             }
-            if sections.is_empty() {
+            if bm25_on {
+                let report = crate::indexer::smart_code_search(&root, query, 4);
+                for r in &report.results {
+                    let key = format!("{}:{}", r.file, r.start_line);
+                    if !seen_locs.insert(key) {
+                        continue;
+                    }
+                    let snip = r.snippet
+                        .lines()
+                        .map(|l| l.trim())
+                        .filter(|l| !l.is_empty())
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    let clipped: String = snip.chars().take(160).collect();
+                    lines_out.push(format!("- {}:{}-{} {}", r.file, r.start_line, r.end_line, clipped));
+                }
+            }
+            if lines_out.is_empty() {
                 Ok(format!("No code or symbol matches found for '{}'.", query))
             } else {
-                Ok(sections.join("\n"))
+                let mut combined = format!("Matches for '{}' (use read with start_line/end_line):\n", query);
+                for l in lines_out {
+                    if combined.len() + l.len() + 1 > 2150 {
+                        combined.push_str("...(truncated; refine query or read specific lines)");
+                        break;
+                    }
+                    combined.push_str(&l);
+                    combined.push('\n');
+                }
+                Ok(combined.trim_end().to_string())
             }
         }
         "auto_heal" => {
@@ -2471,10 +2660,35 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                 _ => None,
             };
             if let Some(mime) = mime_opt {
-                let bytes = fs::read(&resolved).map_err(|e| format!("cannot read image '{}': {}", resolved.display(), e))?;
-                if bytes.len() > 5_000_000 {
-                    return Err(format!("image '{}' is too large ({} bytes; max 5MB)", resolved.display(), bytes.len()));
+                let raw_bytes = fs::read(&resolved).map_err(|e| format!("cannot read image '{}': {}", resolved.display(), e))?;
+                if raw_bytes.len() > 25_000_000 {
+                    return Err(format!("image '{}' is too large ({} bytes; max 25MB)", resolved.display(), raw_bytes.len()));
                 }
+                let orig_len = raw_bytes.len();
+                let (bytes, final_mime): (Vec<u8>, &str) = if raw_bytes.len() > 350_000 {
+                    if let Ok(img) = image::load_from_memory(&raw_bytes) {
+                        let (w, h) = (img.width(), img.height());
+                        let resized = if w > 1280 || h > 1280 {
+                            img.resize(1280, 1280, image::imageops::FilterType::Triangle)
+                        } else {
+                            img
+                        };
+                        let mut jpg_buf = std::io::Cursor::new(Vec::new());
+                        let rgb = resized.to_rgb8();
+                        if image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg_buf, 82)
+                            .encode(&rgb, rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)
+                            .is_ok()
+                        {
+                            (jpg_buf.into_inner(), "image/jpeg")
+                        } else {
+                            (raw_bytes, mime)
+                        }
+                    } else {
+                        (raw_bytes, mime)
+                    }
+                } else {
+                    (raw_bytes, mime)
+                };
                 const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                 let mut b64 = String::with_capacity((bytes.len() + 2) / 3 * 4);
                 for chunk in bytes.chunks(3) {
@@ -2487,7 +2701,7 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                     b64.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
                     b64.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
                 }
-                return Ok(format!("IMAGE_FILE|{}|{}|data:{};base64,{}", resolved.display(), bytes.len(), mime, b64));
+                return Ok(format!("IMAGE_FILE|{}|{}|data:{};base64,{}", resolved.display(), orig_len, final_mime, b64));
             }
             let content = cached_read_to_string(&resolved).map_err(|e| format!("cannot read '{}': {}", resolved.display(), e))?;
             let lines: Vec<&str> = content.lines().collect();
@@ -2524,6 +2738,13 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                 } else {
                     format!("content of '{}' ({} lines):\n", resolved.display(), total_lines)
                 };
+                if truncated && last_line < total_lines {
+                    let outline = extract_file_outline(&lines, last_line, &ext, 45);
+                    if !outline.is_empty() {
+                        body.push_str("\n\n[Outline of remaining lines — call read with start_line/end_line]:\n");
+                        body.push_str(&outline);
+                    }
+                }
                 Ok(format!("{}{}", header, body))
             }
         }
@@ -2556,14 +2777,24 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
             if query.is_empty() {
                 return Err("no search text".to_string());
             }
-            if fs::metadata(&path).is_err() {
-                return Err(format!("search root '{}' does not exist", path));
-            }
-            if !fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(true) {
-                return Err(format!("search root '{}' is not a folder", path));
-            }
+            let root_meta = fs::metadata(&path).map_err(|_| format!("search root '{}' does not exist", path))?;
             let needle = query.to_lowercase();
             let mut hits: Vec<String> = Vec::new();
+            if root_meta.is_file() {
+                if let Ok(txt) = fs::read_to_string(&path) {
+                    for (i, line) in txt.lines().enumerate() {
+                        if line.to_lowercase().contains(&needle) {
+                            let shown: String = line.trim().chars().take(120).collect();
+                            hits.push(format!("{} (line {}): {}", path, i + 1, shown));
+                            if hits.len() >= 25 { break; }
+                        }
+                    }
+                }
+                if hits.is_empty() {
+                    return Ok(format!("0 matches for '{}' in '{}'", query, path));
+                }
+                return Ok(format!("{} matches for '{}' in '{}'\n{}", hits.len(), query, path, hits.join("\n")));
+            }
             let mut stack: Vec<(std::path::PathBuf, u32)> = vec![(std::path::PathBuf::from(&path), 0)];
             while let Some((dir, depth)) = stack.pop() {
                 if hits.len() >= 25 || depth > 4 { continue; }
@@ -2763,74 +2994,6 @@ pub fn exec_tool(tool: &str, args: &[String], session_id: &str) -> Result<String
                 "system: {}-{} — {} logical cores\nhome: {}\nwindows users root: {}\ncurrent dir: {}{}",
                 os, arch, cpus, home, users.as_deref().unwrap_or("(not WSL)"), cwd, kf
             ))
-        }
-        "clipboard_read" => {
-            let os = std::env::consts::OS;
-            let in_wsl = fs::read_to_string("/proc/version").map(|s| s.to_lowercase().contains("microsoft")).unwrap_or(false);
-            let out = match (os, in_wsl) {
-                ("windows", _) | ("linux", true) => {
-                    let exe = if os == "windows" { "powershell" } else { "powershell.exe" };
-                    crate::platform::create_hidden_command(exe)
-                        .args(["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard"])
-                        .output()
-                        .ok()
-                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                        .unwrap_or_default()
-                }
-                ("macos", _) => std::process::Command::new("pbpaste").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default(),
-                _ => std::process::Command::new("xclip").arg("-selection").arg("clipboard").arg("-o").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default(),
-            };
-            if out.is_empty() {
-                Err("clipboard has no text (or clipboard backend unavailable)".to_string())
-            } else {
-                let shown: String = out.chars().take(600).collect();
-                Ok(format!("clipboard text:\n{}", shown))
-            }
-        }
-        "clipboard_write" => {
-            let text = args.first().cloned().unwrap_or_default();
-            if text.is_empty() {
-                return Err("no text to place on the clipboard".to_string());
-            }
-            let os = std::env::consts::OS;
-            let in_wsl = fs::read_to_string("/proc/version").map(|s| s.to_lowercase().contains("microsoft")).unwrap_or(false);
-            let payload: Vec<u8> = if os == "windows" || (os == "linux" && in_wsl) {
-                text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
-            } else {
-                text.as_bytes().to_vec()
-            };
-            let res = match (os, in_wsl) {
-                ("windows", _) | ("linux", true) => {
-                    let cmd_prog = if os == "windows" { "cmd" } else { "cmd.exe" };
-                    let mut child = crate::platform::create_hidden_command(cmd_prog)
-                        .arg("/C").arg("clip")
-                        .stdin(std::process::Stdio::piped())
-                        .stdout(std::process::Stdio::null())
-                        .spawn();
-                    match child.as_mut() {
-                        Ok(c) => { use std::io::Write as _; let _ = c.stdin.as_mut().unwrap().write_all(&payload); drop(c.stdin.take()); c.wait().ok().map(|s| s.to_string()).unwrap_or_default(); Ok(()) }
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
-                ("macos", _) => {
-                    let mut child = std::process::Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn();
-                    match child.as_mut() {
-                        Ok(c) => { use std::io::Write as _; let _ = c.stdin.as_mut().unwrap().write_all(&payload); drop(c.stdin.take()); c.wait().ok(); Ok(()) }
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
-                _ => {
-                    let mut child = std::process::Command::new("xclip").args(["-selection", "clipboard"]).stdin(std::process::Stdio::piped()).spawn();
-                    match child.as_mut() {
-                        Ok(c) => { use std::io::Write as _; let _ = c.stdin.as_mut().unwrap().write_all(&payload); drop(c.stdin.take()); c.wait().ok(); Ok(()) }
-                        Err(e) => Err(e.to_string()),
-                    }
-                }
-            };
-            match res {
-                Ok(()) => Ok(format!("placed on the clipboard: '{}'", text.chars().take(40).collect::<String>())),
-                Err(e) => Err(format!("clipboard unavailable: {}", e)),
-            }
         }
         "locate_symbol" => {
             let symbol = args.first().cloned().unwrap_or_default();

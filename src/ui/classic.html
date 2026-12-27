@@ -1,0 +1,61 @@
+<!-- ========================================================
+     CLASSIC UI TEMPLATE
+     Single-file template: styles + markup parts + script.
+     The backend serves the <style> block at /ui/classic.css, the
+     <script> block at /ui/classic.js and splices each @part
+     fragment into ui.html.
+     ======================================================== -->
+
+<style>
+/* ========================================================
+   CLASSIC UI TEMPLATE
+   The classic template is the base look: shared layout and component
+   styles live in ../ui.css (served at /ui.css).
+   This file only hides the glass-only ambient layers.
+   ======================================================== */
+.glass-bl,
+.glass-gr,
+.glass-hero-wrap {
+  display: none;
+}
+.glass-sky {
+  display: none;
+}
+.glass-dock-dot {
+  display: none;
+}
+</style>
+
+<!-- @part:empty -->
+        <div class="classic-empty-content">
+          <div class="label">System</div>
+          <span lang-en>This session has not received any messages yet and is empty. You can send a question to start the conversation.</span>
+          <span lang-fa>این سشن هنوز پیامی دریافت نکرده و خالی است. برای شروع گفتگو می‌توانید یک سوال ارسال کنید.</span>
+        </div>
+<!-- /@part:empty -->
+
+<script>
+/* ========================================================
+   CLASSIC UI TEMPLATE
+   Template-specific behaviour extracted from ui.js.
+   Loaded before ui.js; defines the classic hooks it calls.
+   ======================================================== */
+
+const CLASSIC_PILL_SHOW_DELAY = 180;
+const CLASSIC_EXPAND_FOCUS_DELAY = 100;
+
+const CLASSIC_EMPTY_NOTICE_HTML = `<div class="classic-empty-content"><div class="label">System</div><span lang-en>This session has not received any messages yet and is empty. You can send a question to start the conversation.</span><span lang-fa>این سشن هنوز پیامی دریافت نکرده و خالی است. برای شروع گفتگو می‌توانید یک سوال ارسال کنید.</span></div>`;
+
+function classicComposeCollapse(col) {
+      col.style.flex='';
+}
+
+function classicComposeExpand(col, div) {
+      col.classList.remove('collapsed');
+      document.body.classList.remove('compose-collapsed');
+      if(div)div.classList.remove('collapsed');
+      if(COMPOSE_SAVED_FLEX){
+        col.style.flex=COMPOSE_SAVED_FLEX;
+      }
+}
+</script>

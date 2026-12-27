@@ -8,14 +8,56 @@ use crate::providers::{
     jpost, jpost_openrouter, probe_get,
 };
 
-pub async fn index() -> ([(axum::http::HeaderName, &'static str); 3], Html<&'static str>) {
+const UI_HTML_TEMPLATE: &str = include_str!("ui/ui.html");
+const CLASSIC_TEMPLATE: &str = include_str!("ui/classic.html");
+const GLASS_TEMPLATE: &str = include_str!("ui/glass.html");
+const LIQUID_TEMPLATE: &str = include_str!("ui/liquid.html");
+
+/// Extract a named `<!-- @part:name --> ... <!-- /@part:name -->` section from a template file.
+fn template_part<'a>(file: &'a str, name: &str) -> &'a str {
+    let open = format!("<!-- @part:{name} -->\n");
+    let close = format!("<!-- /@part:{name} -->");
+    let start = file.find(&open).unwrap_or_else(|| panic!("template part `{name}` not found")) + open.len();
+    let end = file[start..].find(&close).unwrap_or_else(|| panic!("template part `{name}` not closed")) + start;
+    &file[start..end]
+}
+
+/// Extract the content between `open` and the next `close` in a template file
+/// (used to serve the `<style>` block as CSS and the `<script>` block as JS).
+fn template_block<'a>(file: &'a str, open: &str, close: &str) -> &'a str {
+    let start = file.find(open).unwrap_or_else(|| panic!("template block `{open}` not found")) + open.len();
+    let end = file[start..].find(close).unwrap_or_else(|| panic!("template block `{open}` not closed")) + start;
+    &file[start..end]
+}
+
+/// Assemble the UI page: base `ui.html` plus the template-specific fragments from
+/// `classic.html` / `glass.html` at the `<!-- @include template:part -->` markers.
+fn assemble_ui_html() -> String {
+    let mut html = UI_HTML_TEMPLATE.to_string();
+    for (token, file, part) in [
+        ("<!-- @include glass:backdrop -->\n", GLASS_TEMPLATE, "backdrop"),
+        ("<!-- @include liquid:backdrop -->\n", LIQUID_TEMPLATE, "backdrop"),
+        ("<!-- @include glass:dock -->\n", GLASS_TEMPLATE, "dock"),
+        ("<!-- @include classic:empty -->\n", CLASSIC_TEMPLATE, "empty"),
+        ("<!-- @include glass:empty -->\n", GLASS_TEMPLATE, "empty"),
+        ("<!-- @include liquid:empty -->\n", LIQUID_TEMPLATE, "empty"),
+    ] {
+        let content = template_part(file, part);
+        html = html.replacen(token, content, 1);
+    }
+    html
+}
+
+pub async fn index() -> ([(axum::http::HeaderName, &'static str); 3], Html<String>) {
+    static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let page = PAGE.get_or_init(assemble_ui_html);
     (
         [
             (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
             (axum::http::header::PRAGMA, "no-cache"),
             (axum::http::header::EXPIRES, "0"),
         ],
-        Html(include_str!("ui.html")),
+        Html(page.clone()),
     )
 }
 
@@ -27,11 +69,82 @@ pub async fn ui_css() -> ([(axum::http::HeaderName, &'static str); 4], &'static 
             (axum::http::header::PRAGMA, "no-cache"),
             (axum::http::header::EXPIRES, "0"),
         ],
-        include_str!("ui.css"),
+        include_str!("ui/ui.css"),
     )
 }
 
-pub async fn ui_js() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+pub async fn ui_classic_css() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        template_block(CLASSIC_TEMPLATE, "<style>\n", "</style>"),
+    )
+}
+
+pub async fn ui_glass_css() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        template_block(GLASS_TEMPLATE, "<style>\n", "</style>"),
+    )
+}
+
+pub async fn ui_liquid_css() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        template_block(LIQUID_TEMPLATE, "<style>\n", "</style>"),
+    )
+}
+
+/// Generates a static JS asset handler for one UI module file under `src/ui/`.
+macro_rules! ui_js_module {
+    ($name:ident, $file:literal) => {
+        pub async fn $name() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+            (
+                [
+                    (axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+                    (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+                    (axum::http::header::PRAGMA, "no-cache"),
+                    (axum::http::header::EXPIRES, "0"),
+                ],
+                include_str!($file),
+            )
+        }
+    };
+}
+ui_js_module!(ui_icons_js, "ui/ui-icons.js");
+ui_js_module!(ui_diff_exports_js, "ui/ui-diff-exports.js");
+ui_js_module!(ui_terminal_js, "ui/ui-terminal.js");
+ui_js_module!(ui_attachments_js, "ui/ui-attachments.js");
+ui_js_module!(ui_automations_js, "ui/ui-automations.js");
+ui_js_module!(ui_mind_skills_js, "ui/ui-mind-skills.js");
+ui_js_module!(ui_mcp_js, "ui/ui-mcp.js");
+ui_js_module!(ui_notifications_search_js, "ui/ui-notifications-search.js");
+ui_js_module!(ui_providers_js, "ui/ui-providers.js");
+ui_js_module!(ui_compose_js, "ui/ui-compose.js");
+ui_js_module!(ui_chat_js, "ui/ui-chat.js");
+ui_js_module!(ui_agent_stream_js, "ui/ui-agent-stream.js");
+ui_js_module!(ui_send_queue_js, "ui/ui-send-queue.js");
+ui_js_module!(ui_settings_js, "ui/ui-settings.js");
+ui_js_module!(ui_sessions_js, "ui/ui-sessions.js");
+ui_js_module!(ui_misc_js, "ui/ui-misc.js");
+ui_js_module!(ui_browser_js, "ui/ui-browser.js");
+ui_js_module!(ui_providers_nodes_js, "ui/ui-providers-nodes.js");
+
+pub async fn ui_classic_js() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
     (
         [
             (axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
@@ -39,7 +152,31 @@ pub async fn ui_js() -> ([(axum::http::HeaderName, &'static str); 4], &'static s
             (axum::http::header::PRAGMA, "no-cache"),
             (axum::http::header::EXPIRES, "0"),
         ],
-        include_str!("ui.js"),
+        template_block(CLASSIC_TEMPLATE, "<script>\n", "</script>"),
+    )
+}
+
+pub async fn ui_glass_js() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        template_block(GLASS_TEMPLATE, "<script>\n", "</script>"),
+    )
+}
+
+pub async fn ui_liquid_js() -> ([(axum::http::HeaderName, &'static str); 4], &'static str) {
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
+            (axum::http::header::PRAGMA, "no-cache"),
+            (axum::http::header::EXPIRES, "0"),
+        ],
+        template_block(LIQUID_TEMPLATE, "<script>\n", "</script>"),
     )
 }
 
@@ -210,6 +347,7 @@ pub async fn get_settings() -> Json<serde_json::Value> {
             let key_set = p.key.as_deref().map(|x| !x.trim().is_empty()).unwrap_or(false);
             serde_json::json!({
                 "id": p.id,
+                "name": p.name.clone().unwrap_or_default(),
                 "host": p.host.clone().unwrap_or_default(),
                 "decision_host": p.host.clone().unwrap_or_default(),
                 "decision_model": p.decision_model.clone().unwrap_or_default(),
@@ -254,7 +392,7 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
     if settings.expert_network_retries.is_none() { settings.expert_network_retries = cur.expert_network_retries; }
     if settings.expert_network_delay.is_none() { settings.expert_network_delay = cur.expert_network_delay; }
     if settings.advisor_max_uses.is_none() { settings.advisor_max_uses = cur.advisor_max_uses; }
-    if settings.rail_lines.is_none() { settings.rail_lines = cur.rail_lines; }
+    if settings.chat_minimap_lines.is_none() { settings.chat_minimap_lines = cur.chat_minimap_lines; }
     if settings.agent_retries.is_none() { settings.agent_retries = cur.agent_retries; }
     if settings.agent_gate.is_none() { settings.agent_gate = cur.agent_gate; }
     if settings.agent_preclear_skip.is_none() { settings.agent_preclear_skip = cur.agent_preclear_skip; }
@@ -278,6 +416,22 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
     if settings.mind_require_approval.is_none() { settings.mind_require_approval = cur.mind_require_approval; }
     if settings.semantic_search_enabled.is_none() { settings.semantic_search_enabled = cur.semantic_search_enabled; }
     if settings.semantic_model_id.is_none() { settings.semantic_model_id = cur.semantic_model_id.clone(); }
+    if settings.voice_assistant_enabled.is_none() { settings.voice_assistant_enabled = cur.voice_assistant_enabled; }
+    if settings.voice_assistant_model_id.is_none() { settings.voice_assistant_model_id = cur.voice_assistant_model_id.clone(); }
+    if settings.voice_auto_disabled_by_transcription.is_none() { settings.voice_auto_disabled_by_transcription = cur.voice_auto_disabled_by_transcription; }
+    if settings.transcription_model.is_none() { settings.transcription_model = cur.transcription_model.clone(); }
+    if settings.speech_model.is_none() { settings.speech_model = cur.speech_model.clone(); }
+    if settings.speech_speed.is_none() { settings.speech_speed = cur.speech_speed; }
+    if let Some(v) = settings.speech_speed { settings.speech_speed = Some(if v.is_finite() { v.clamp(1.0, 3.0) } else { 1.0 }); }
+    if settings.audio_models.is_empty() && !cur.audio_models.is_empty() { settings.audio_models = cur.audio_models.clone(); }
+    if settings.voice_intent_threshold.is_none() { settings.voice_intent_threshold = cur.voice_intent_threshold; }
+    if let Some(v) = settings.voice_intent_threshold { settings.voice_intent_threshold = Some(v.clamp(0.05, 0.99)); }
+    if settings.voice_activation_mode.is_none() { settings.voice_activation_mode = cur.voice_activation_mode.clone(); }
+    if settings.voice_ptt_hotkey.is_none() { settings.voice_ptt_hotkey = cur.voice_ptt_hotkey.clone(); }
+    if settings.voice_widget_enabled.is_none() { settings.voice_widget_enabled = cur.voice_widget_enabled; }
+    if settings.voice_sound_volume.is_none() { settings.voice_sound_volume = cur.voice_sound_volume; }
+    if let Some(v) = settings.notification_volume { settings.notification_volume = Some(v.clamp(10, 100)); }
+    if let Some(v) = settings.voice_sound_volume { settings.voice_sound_volume = Some(v.clamp(10, 100)); }
     if settings.semantic_search_enabled == Some(true) && !crate::embeddings::is_model_installed() {
         settings.semantic_search_enabled = Some(false);
     }
@@ -296,6 +450,9 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
                 if p.key.as_ref().map(|x| x.trim().is_empty()).unwrap_or(true) {
                     p.key = c.key.clone();
                 }
+                if p.name.as_ref().map(|x| x.trim().is_empty()).unwrap_or(true) {
+                    p.name = c.name.clone();
+                }
             }
         }
     } else {
@@ -303,7 +460,11 @@ pub async fn update_settings(Json(mut settings): Json<Settings>) -> Json<&'stati
         settings.openrouter_api_key = String::new();
     }
     normalize_switches(&mut settings);
+    let _disabled_voice = crate::kws::audio_models::sync_voice_with_transcription(&mut settings, true);
+    let new_providers = provider_list(&settings);
     write_settings(&settings);
+    crate::sessions::sync_session_models_on_settings_change(&cur_providers, &new_providers);
+    crate::kws::sync_with_settings(&settings);
     crate::platform::apply_prevent_sleep(settings.is_prevent_sleep());
     Json("settings saved")
 }
@@ -369,14 +530,17 @@ pub struct DelReq { pub id: String }
 
 pub async fn provider_delete(Json(req): Json<DelReq>) -> Json<serde_json::Value> {
     let mut s = read_settings();
+    let old_providers = provider_list(&s);
     let mut list = s.providers.clone().unwrap_or_default();
     if list.is_empty() {
-        list = provider_list(&s);
+        list = old_providers.clone();
     }
     list.retain(|p| p.id != req.id);
     s.providers = Some(list);
     normalize_switches(&mut s);
+    let new_providers = provider_list(&s);
     write_settings(&s);
+    crate::sessions::sync_session_models_on_settings_change(&old_providers, &new_providers);
     Json(serde_json::json!({"ok": true, "purged": req.id}))
 }
 
@@ -1178,9 +1342,192 @@ pub async fn browser_scroll_handler(
     }
 }
 
+#[derive(serde::Deserialize)]
+pub struct BrowserHistoryPayload {
+    pub delta: i32,
+}
+
+pub async fn browser_history_handler(
+    axum::Json(payload): axum::Json<BrowserHistoryPayload>,
+) -> axum::Json<serde_json::Value> {
+    let d = if payload.delta < 0 { -1 } else { 1 };
+    match crate::browser::browser_history_step(d).await {
+        Ok(url_opt) => axum::Json(serde_json::json!({
+            "ok": true,
+            "moved": url_opt.is_some(),
+            "url": url_opt.unwrap_or_default()
+        })),
+        Err(e) => axum::Json(serde_json::json!({ "ok": false, "error": e })),
+    }
+}
+
 pub async fn browser_close_handler() -> axum::Json<serde_json::Value> {
     crate::browser::close_browser().await;
     axum::Json(serde_json::json!({ "ok": true }))
+}
+
+// ---- Cross-platform Native Child WebView Browser endpoints ----
+#[derive(serde::Deserialize)]
+pub struct ChildBrowserOpenPayload {
+    pub url: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(serde::Deserialize)]
+pub struct ChildBrowserBoundsPayload {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub visible: bool,
+}
+
+pub async fn browser_child_state_handler() -> axum::Json<serde_json::Value> {
+    let st = crate::platform::get_child_browser_state();
+    axum::Json(serde_json::json!({
+        "ok": true,
+        "supported": st.supported,
+        "active": st.active,
+        "url": st.url,
+        "loading": st.loading
+    }))
+}
+
+pub async fn browser_child_open_handler(
+    axum::Json(p): axum::Json<ChildBrowserOpenPayload>,
+) -> axum::Json<serde_json::Value> {
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Open {
+        url: p.url,
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+    });
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_bounds_handler(
+    axum::Json(p): axum::Json<ChildBrowserBoundsPayload>,
+) -> axum::Json<serde_json::Value> {
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::SetBounds {
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+        visible: p.visible,
+    });
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_navigate_handler(
+    axum::Json(p): axum::Json<BrowserNavigatePayload>,
+) -> axum::Json<serde_json::Value> {
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Navigate { url: p.url });
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_history_handler(
+    axum::Json(p): axum::Json<BrowserHistoryPayload>,
+) -> axum::Json<serde_json::Value> {
+    let d = if p.delta < 0 { -1 } else { 1 };
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::History { delta: d });
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_reload_handler() -> axum::Json<serde_json::Value> {
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Reload);
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_close_handler() -> axum::Json<serde_json::Value> {
+    let ok = crate::platform::send_child_browser_cmd(crate::platform::ChildBrowserCmd::Close);
+    axum::Json(serde_json::json!({ "ok": ok }))
+}
+
+pub async fn browser_child_eval_result_handler(body: axum::body::Bytes) -> axum::Json<serde_json::Value> {
+    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+        if let Some(id) = v.get("id").and_then(|x| x.as_u64()) {
+            let val = v.get("value").cloned().unwrap_or(serde_json::Value::Null);
+            crate::platform::resolve_child_browser_eval(id, val);
+        }
+    }
+    axum::Json(serde_json::json!({ "ok": true }))
+}
+
+pub async fn browser_frame_handler() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match crate::browser::capture_live_frame_jpeg().await {
+        Some((bytes, url, is_loading)) => {
+            let safe_url = axum::http::HeaderValue::from_str(&url)
+                .unwrap_or_else(|_| axum::http::HeaderValue::from_static(""));
+            let loading_hdr = axum::http::HeaderValue::from_static(if is_loading { "1" } else { "0" });
+            (
+                axum::http::StatusCode::OK,
+                [
+                    (axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("image/jpeg")),
+                    (axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store")),
+                    (axum::http::header::HeaderName::from_static("x-decia-browser-url"), safe_url),
+                    (axum::http::header::HeaderName::from_static("x-decia-browser-loading"), loading_hdr),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        None => axum::http::StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct BrowserFastClickPayload {
+    pub x: i32,
+    pub y: i32,
+}
+
+pub async fn browser_fast_click_handler(
+    axum::Json(payload): axum::Json<BrowserFastClickPayload>,
+) -> axum::Json<serde_json::Value> {
+    match crate::browser::browser_fast_click(payload.x, payload.y).await {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })),
+        Err(e) => axum::Json(serde_json::json!({ "ok": false, "error": e })),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct BrowserWheelPayload {
+    pub x: i32,
+    pub y: i32,
+    #[serde(default)]
+    pub dx: i32,
+    pub dy: i32,
+}
+
+pub async fn browser_wheel_handler(
+    axum::Json(payload): axum::Json<BrowserWheelPayload>,
+) -> axum::Json<serde_json::Value> {
+    match crate::browser::browser_wheel(payload.x, payload.y, payload.dx, payload.dy).await {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })),
+        Err(e) => axum::Json(serde_json::json!({ "ok": false, "error": e })),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct BrowserKeyPayload {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+pub async fn browser_key_handler(
+    axum::Json(payload): axum::Json<BrowserKeyPayload>,
+) -> axum::Json<serde_json::Value> {
+    match crate::browser::browser_send_key(&payload.key, payload.text.as_deref()).await {
+        Ok(()) => axum::Json(serde_json::json!({ "ok": true })),
+        Err(e) => axum::Json(serde_json::json!({ "ok": false, "error": e })),
+    }
 }
 
 #[derive(Deserialize)]
@@ -1188,26 +1535,6 @@ pub struct SessionExportReq {
     pub format: String,   // "md" | "pdf"
     pub filename: String, // suggested filename (e.g. "My Session_2026-11-28_06-30-00.pdf")
     pub content: String,  // markdown text or full HTML document
-}
-
-#[cfg(windows)]
-fn find_headless_pdf_browser() -> Option<std::path::PathBuf> {
-    let mut candidates = vec![
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".to_string(),
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe".to_string(),
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe".to_string(),
-    ];
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        candidates.push(format!(r"{}\Microsoft\Edge\Application\msedge.exe", local));
-        candidates.push(format!(r"{}\Google\Chrome\Application\chrome.exe", local));
-    }
-    candidates.into_iter().map(std::path::PathBuf::from).find(|p| p.is_file())
-}
-
-#[cfg(not(windows))]
-fn find_headless_pdf_browser() -> Option<std::path::PathBuf> {
-    None
 }
 
 #[cfg(windows)]
@@ -1303,10 +1630,6 @@ pub async fn sessions_export_file_handler(
         return Json(serde_json::json!({ "ok": false, "error": "Unsupported export format" }));
     }
 
-    if fmt == "pdf" && find_headless_pdf_browser().is_none() {
-        return Json(serde_json::json!({ "ok": false, "fallback_print": true }));
-    }
-
     let filename = req.filename.trim().to_string();
     let content = req.content;
 
@@ -1322,80 +1645,16 @@ pub async fn sessions_export_file_handler(
             };
         }
 
-        // PDF via headless Edge/Chrome (no Print Preview, no browser download popup)
-        let Some(browser_bin) = find_headless_pdf_browser() else {
-            return serde_json::json!({ "ok": false, "fallback_print": true });
-        };
-        let temp_ts = crate::sessions::now_ms();
-        let temp_html = std::env::temp_dir().join(format!("decia_export_{}.html", temp_ts));
-        let temp_pdf = std::env::temp_dir().join(format!("decia_export_{}.pdf", temp_ts));
-        let temp_profile = std::env::temp_dir().join(format!("decia_pdf_profile_{}", temp_ts));
-        if let Err(e) = std::fs::write(&temp_html, content.as_bytes()) {
-            return serde_json::json!({ "ok": false, "error": e.to_string() });
+        // Pure-Rust PDF 1.4 generation (zero browser, zero Edge/Chrome, zero Tauri print dialog).
+        let fallback_title = filename
+            .strip_suffix(".pdf")
+            .unwrap_or(&filename)
+            .to_string();
+        let pdf_bytes = crate::pdf::generate_session_pdf(&content, &fallback_title);
+        match std::fs::write(&chosen_path, &pdf_bytes) {
+            Ok(_) => serde_json::json!({ "ok": true, "path": chosen_path }),
+            Err(e) => serde_json::json!({ "ok": false, "error": format!("Failed to write PDF: {}", e) }),
         }
-
-        let html_url = format!(
-            "file:///{}",
-            temp_html.to_string_lossy().replace('\\', "/").trim_start_matches('/')
-        );
-        let pdf_arg = format!("--print-to-pdf={}", temp_pdf.to_string_lossy());
-        let profile_arg = format!("--user-data-dir={}", temp_profile.to_string_lossy());
-        let run_headless = |headless_flag: &str| -> std::io::Result<std::process::Output> {
-            let mut cmd = std::process::Command::new(&browser_bin);
-            cmd.env_remove("WEBVIEW2_USER_DATA_FOLDER")
-                .env_remove("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER")
-                .env_remove("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
-            cmd.args([
-                headless_flag,
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-extensions",
-                "--no-pdf-header-footer",
-                "--allow-file-access-from-files",
-                &profile_arg,
-                &pdf_arg,
-                &html_url,
-            ]);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-            }
-            cmd.output()
-        };
-        let pdf_ready = || {
-            temp_pdf.is_file()
-                && std::fs::metadata(&temp_pdf)
-                    .map(|m| m.len() > 0)
-                    .unwrap_or(false)
-        };
-        let mut run_out = run_headless("--headless=new");
-        if !pdf_ready() {
-            run_out = run_headless("--headless");
-        }
-        let _ = std::fs::remove_file(&temp_html);
-
-        let result = if pdf_ready() {
-            match std::fs::copy(&temp_pdf, &chosen_path) {
-                Ok(_) => serde_json::json!({ "ok": true, "path": chosen_path }),
-                Err(e) => serde_json::json!({ "ok": false, "error": format!("Failed to write PDF: {}", e) }),
-            }
-        } else {
-            match run_out {
-                Ok(out) => {
-                    let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    serde_json::json!({
-                        "ok": false,
-                        "error": if err_txt.is_empty() { "Headless PDF export failed".to_string() } else { err_txt }
-                    })
-                }
-                Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
-            }
-        };
-        let _ = std::fs::remove_file(&temp_pdf);
-        let _ = std::fs::remove_dir_all(&temp_profile);
-        result
     })
     .await;
 

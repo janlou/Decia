@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    background: transparent !important;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+  .cursor-el {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 28px;
+    height: 28px;
+    transform: translate3d(-100px, -100px, 0);
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+    will-change: transform;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+  }
+  .cursor-el.is-target svg {
+    filter: drop-shadow(0 0 6px var(--c, #3b82f6));
+  }
+  .cursor-label {
+    position: absolute;
+    left: 12px;
+    top: 24px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(13, 18, 30, 0.90);
+    border: 1px solid var(--c, rgba(148, 163, 184, 0.4));
+    color: #f1f5f9;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+    opacity: 0;
+    transform: translateY(-3px);
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    pointer-events: none;
+  }
+  .cursor-el.is-hovered .cursor-label {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .cursor-ripple {
+    position: fixed;
+    width: 30px;
+    height: 30px;
+    margin-left: -15px;
+    margin-top: -15px;
+    border-radius: 50%;
+    border: 2.5px solid #3b82f6;
+    opacity: 0;
+    transform: scale(0.35);
+    pointer-events: none;
+    animation: ripple 0.42s ease-out forwards;
+  }
+  @keyframes ripple {
+    0% { opacity: 0.92; transform: scale(0.3); }
+    100% { opacity: 0; transform: scale(1.65); }
+  }
+</style>
+</head>
+<body>
+<div id="layer"></div>
+<script>
+const layer = document.getElementById('layer');
+const cursors = new Map();
+let hoveredSid = null;
+let targetSid = null;
+let sessionCount = 0;
+
+function ensureCursor(sid, color, sessionName) {
+  let el = cursors.get(sid);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'cursor-el';
+    el.style.setProperty('--c', color);
+    el.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M3 2L20 11.2L12.2 13.4L9.2 21L3 2Z" fill="${color}" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
+    </svg><span class="cursor-label"></span>`;
+    layer.appendChild(el);
+    cursors.set(sid, el);
+  } else {
+    el.style.setProperty('--c', color);
+    const p = el.querySelector('path');
+    if (p) p.setAttribute('fill', color);
+  }
+  const lbl = el.querySelector('.cursor-label');
+  if (lbl && sessionName) {
+    lbl.textContent = sessionName;
+  }
+  el.classList.toggle('is-hovered', hoveredSid === sid);
+  el.classList.toggle('is-target', sessionCount >= 2 && targetSid === sid);
+  return el;
+}
+
+function positionCursorLabel(el, x, y) {
+  const lbl = el.querySelector('.cursor-label');
+  if (!lbl) return;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1920;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 1080;
+  const pad = 8;
+  const lw = lbl.offsetWidth || 110;
+  const lh = lbl.offsetHeight || 22;
+  const cx = (typeof x === 'number') ? x : (Number(el.dataset.cx) || 0);
+  const cy = (typeof y === 'number') ? y : (Number(el.dataset.cy) || 0);
+  el.dataset.cx = String(cx);
+  el.dataset.cy = String(cy);
+
+  let ox = 12;
+  let oy = 24;
+
+  // Flip above the cursor if bottom edge would clip the label
+  if (cy + oy + lh > vh - pad) {
+    oy = -(lh + 6);
+  }
+  // Clamp vertically inside viewport
+  if (cy + oy < pad) {
+    oy = pad - cy;
+  }
+  if (cy + oy + lh > vh - pad) {
+    oy = vh - pad - lh - cy;
+  }
+
+  // Shift left if right edge would clip the label
+  if (cx + ox + lw > vw - pad) {
+    ox = vw - pad - lw - cx;
+  }
+  // Clamp horizontally inside viewport
+  if (cx + ox < pad) {
+    ox = pad - cx;
+  }
+
+  lbl.style.left = Math.round(ox) + 'px';
+  lbl.style.top = Math.round(oy) + 'px';
+}
+
+function applyHover(sid) {
+  hoveredSid = sid || null;
+  for (const [k, el] of cursors.entries()) {
+    const isHov = hoveredSid === k;
+    el.classList.toggle('is-hovered', isHov);
+    if (isHov) positionCursorLabel(el);
+  }
+}
+
+function spawnRipple(x, y, color) {
+  const r = document.createElement('div');
+  r.className = 'cursor-ripple';
+  r.style.left = x + 'px';
+  r.style.top = y + 'px';
+  r.style.borderColor = color;
+  layer.appendChild(r);
+  setTimeout(() => r.remove(), 460);
+}
+
+function applyState(st) {
+  const sessions = Array.isArray(st.sessions) ? st.sessions : [];
+  sessionCount = sessions.length;
+  targetSid = st.target_session_id || null;
+  const alive = new Set();
+  for (const s of sessions) {
+    alive.add(s.session_id);
+    const el = ensureCursor(s.session_id, s.color || '#3b82f6', s.session_name || s.session_id);
+    if (typeof s.cursor_x === 'number' && typeof s.cursor_y === 'number') {
+      el.style.transform = `translate3d(${s.cursor_x - 3}px, ${s.cursor_y - 2}px, 0)`;
+      positionCursorLabel(el, s.cursor_x, s.cursor_y);
+    }
+  }
+  for (const [sid, el] of cursors.entries()) {
+    if (!alive.has(sid)) {
+      el.remove();
+      cursors.delete(sid);
+    }
+  }
+}
+
+fetch('/api/dap/status').then(r => r.json()).then(applyState).catch(() => {});
+
+function connect() {
+  // Use a separate origin hostname (localhost vs 127.0.0.1) so this persistent SSE
+  // never exhausts the main window's 6-connection HTTP/1.1 pool in WebView2.
+  const sseHost = (location.hostname === '127.0.0.1') ? 'localhost' : location.hostname;
+  const sseUrl = `${location.protocol}//${sseHost}:${location.port || '8787'}/api/dap/events`;
+  const es = new EventSource(sseUrl);
+  es.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.ev === 'dap_state') applyState(msg);
+      else if (msg.ev === 'dap_cursor_hover') applyHover(msg.session_id);
+      else if (msg.ev === 'dap_cursor_move') {
+        const el = ensureCursor(msg.session_id, msg.color || '#3b82f6');
+        el.style.transform = `translate3d(${msg.x - 3}px, ${msg.y - 2}px, 0)`;
+        positionCursorLabel(el, msg.x, msg.y);
+      } else if (msg.ev === 'dap_cursor_click') {
+        const el = ensureCursor(msg.session_id, msg.color || '#3b82f6');
+        el.style.transform = `translate3d(${msg.x - 3}px, ${msg.y - 2}px, 0)`;
+        positionCursorLabel(el, msg.x, msg.y);
+        spawnRipple(msg.x, msg.y, msg.color || '#3b82f6');
+      }
+    } catch (_) {}
+  };
+  es.onerror = () => {
+    es.close();
+    setTimeout(connect, 1200);
+  };
+}
+connect();
+</script>
+</body>
+</html>

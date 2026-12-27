@@ -17,8 +17,19 @@ pub async fn decide_once(
     state: &serde_json::Value,
     questions: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    decide_once_with_timeout(client, eng, state, questions, 20, None).await
+}
+
+pub async fn decide_once_with_timeout(
+    client: &Client,
+    eng: &DecisionEngine,
+    state: &serde_json::Value,
+    questions: &serde_json::Value,
+    timeout_secs: u64,
+    max_retries_override: Option<usize>,
+) -> Result<serde_json::Value, String> {
     let settings = crate::storage::read_settings();
-    let max_retries = settings.model_provider_retries();
+    let max_retries = max_retries_override.unwrap_or_else(|| settings.model_provider_retries());
     let delay_secs = settings.model_provider_delay_secs();
     let is_chat = eng.url.contains("chat/completions");
     let is_respan = eng.model.contains("respan") || eng.model.contains("span-");
@@ -99,7 +110,7 @@ pub async fn decide_once(
             .json(&body)
             .send();
 
-        match tokio::time::timeout(std::time::Duration::from_secs(20), fut).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), fut).await {
             Ok(Ok(r)) if r.status().is_success() => {
                 let mut parsed: serde_json::Value = r.json().await.map_err(|e| format!("parse: {}", e))?;
                 if is_chat {
@@ -171,7 +182,7 @@ pub async fn decide_once(
             }
             Err(_) => {
                 attempt += 1;
-                last_err = "timeout after 20s".to_string();
+                last_err = format!("timeout after {}s", timeout_secs);
                 if attempt < max_retries {
                     tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
                     continue;

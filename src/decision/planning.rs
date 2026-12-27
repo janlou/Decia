@@ -192,7 +192,7 @@ pub async fn decide_steps(
 
 /// Shared choice evaluator across Decision Engines with optional Chat LLM fallback.
 /// Returns `(chosen_key_if_any, decision_engine_error_if_failed)`.
-async fn eval_choice_with_fallback(
+pub(crate) async fn eval_choice_with_fallback(
     client: &Client,
     engines: &[DecisionEngine],
     llm_fallback: Option<&DecisionEngine>,
@@ -599,6 +599,58 @@ pub async fn classify_output_trim_with_fallback(
     (trim, err_opt)
 }
 
+/// Uses the dedicated Decision model ONLY (never falls back to the main LLM, avoiding
+/// extra latency or local KV-cache eviction) to decide whether the user's request is
+/// non-trivial (`Some(true)`) or simple/direct (`Some(false)`).
+/// Returns `(None, err)` if Decision is unavailable or fails so the caller can switch
+/// to `AdvisorPromptMode::ExecutorManualFirst`.
+/// Passes the FULL previous assistant reply whenever it fits within `max_prev_chars`
+/// (otherwise keeps the tail, where follow-up offers/questions live).
+pub async fn classify_needs_advisor_plan_decision_only(
+    client: &Client,
+    engines: &[DecisionEngine],
+    message: &str,
+    prev_assistant_reply: Option<&str>,
+    max_prev_chars: usize,
+    cancel: &(impl Fn() -> bool + Send + Sync),
+) -> (Option<bool>, Option<String>) {
+    if engines.is_empty() || message.trim().is_empty() || cancel() {
+        return (None, None);
+    }
+    let content = if let Some(prev) = prev_assistant_reply.map(str::trim).filter(|s| !s.is_empty()) {
+        let total = prev.chars().count();
+        let prev_fitted: String = if total > max_prev_chars && max_prev_chars > 32 {
+            let skip = total.saturating_sub(max_prev_chars);
+            format!("...{}", prev.chars().skip(skip).collect::<String>())
+        } else {
+            prev.to_string()
+        };
+        format!(
+            "[Previous Assistant Reply]:\n{}\n\n[Current User Message]:\n{}",
+            prev_fitted, message.trim()
+        )
+    } else {
+        format!("[Current User Message]:\n{}", message.trim())
+    };
+    let q = serde_json::json!({
+        "needs_advisor": {
+            "type": "choice",
+            "instructions": "Using the current user message (and the previous assistant reply if present, to resolve short confirmations like 'do it' / 'انجامش بده'), decide if this turn requires multi-step planning, tool execution, coding/file edits, debugging, or system/browser automation (COMPLEX_PLAN) vs a simple greeting, brief Q&A, translation, or one-line explanation needing no tools (SIMPLE_DIRECT).",
+            "criteria": {
+                "COMPLEX_PLAN": "Non-trivial task needing tools, edits, research, or multi-step planning (including short confirmations of a proposed action)",
+                "SIMPLE_DIRECT": "Simple greeting, short factual answer, or one-line chat needing no tools"
+            }
+        }
+    });
+    let state = serde_json::json!({
+        "ticket_id": "NX-ADVISOR-GATE",
+        "content": content
+    });
+    let (choice_opt, err_opt) = eval_choice_with_fallback(client, engines, None, &state, &q, "needs_advisor", cancel).await;
+    let verdict = choice_opt.map(|c| c.eq_ignore_ascii_case("COMPLEX_PLAN"));
+    (verdict, err_opt)
+}
+
 /// Decision Maker Role 5 (Token Saver): Compaction Trigger.
 /// When a session exceeds ~22k estimated tokens, decides whether to auto-compact old history (`COMPACT_NOW`) or `KEEP`.
 pub async fn should_trigger_compaction_with_fallback(
@@ -875,4 +927,38 @@ pub async fn decide_subtasks_for_goal(
         _ => Vec::new(),
     };
     (tasks, err_opt)
+}
+
+/// Decision Maker Gate for Background Dreaming:
+/// Uses ONLY configured local decision models (zero output tokens) to decide whether
+/// recent sessions warrant updating DECIA.md's Architecture Summary or Working Notes.
+pub async fn should_dream_update(
+    client: &Client,
+    engines: &[DecisionEngine],
+    current_summary: &str,
+    digest: &str,
+) -> bool {
+    if engines.is_empty() || digest.trim().is_empty() {
+        return true;
+    }
+    let q = serde_json::json!({
+        "dream_update": {
+            "type": "choice",
+            "instructions": "Decide whether recent coding sessions introduced meaningful architectural changes, new conventions/preferences, or new entry points that require updating the project memory (UPDATE_NEEDED), or if they were routine edits/queries that leave the existing summary accurate (NO_CHANGE).",
+            "criteria": {
+                "UPDATE_NEEDED": "Architecture, flow, entry points, or durable conventions changed",
+                "NO_CHANGE": "Routine work; existing project memory remains accurate"
+            }
+        }
+    });
+    let sum_preview: String = current_summary.chars().take(450).collect();
+    let dig_preview: String = digest.chars().take(900).collect();
+    let state = serde_json::json!({
+        "ticket_id": "NX-DREAM-GATE",
+        "content": format!("Current Architecture Summary:\n{}\n\nRecent Sessions:\n{}", sum_preview, dig_preview)
+    });
+    let cancel_never = || false;
+    let (choice_opt, _) = eval_choice_with_fallback(client, engines, None, &state, &q, "dream_update", &cancel_never).await;
+    // Fail open on uncertain/empty so we don't silently block legitimate updates
+    !matches!(choice_opt.as_deref().map(|s| s.trim().to_ascii_uppercase()).as_deref(), Some("NO_CHANGE"))
 }

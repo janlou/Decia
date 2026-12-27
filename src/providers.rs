@@ -214,7 +214,14 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
     },
 ];
 
+pub fn is_custom_openai_id(id: &str) -> bool {
+    id == "custom-openai" || id.starts_with("custom-openai-")
+}
+
 pub fn find_provider_spec(id: &str) -> Option<&'static ProviderSpec> {
+    if is_custom_openai_id(id) {
+        return PROVIDER_CATALOG.iter().find(|spec| spec.id == "custom-openai");
+    }
     PROVIDER_CATALOG.iter().find(|spec| spec.id == id)
 }
 
@@ -236,7 +243,7 @@ pub fn is_provider_configured(p: &ProviderCfg) -> bool {
     p.key.as_deref().map(|k| !k.trim().is_empty()).unwrap_or(false)
 }
 
-fn normalized_custom_base(id: &str, raw_host: &str) -> String {
+pub fn normalized_custom_base(id: &str, raw_host: &str) -> String {
     let mut base = raw_host.trim().trim_end_matches('/').to_string();
     if id == "alibaba-qwen" {
         base = base
@@ -402,6 +409,38 @@ fn find_active_by_role(s: &Settings, is_advisor: bool) -> Option<(String, String
 
 pub fn find_active_llm(s: &Settings) -> Option<(String, String, String, String)> {
     find_active_by_role(s, false)
+}
+
+/// Resolves the LLM for a specific session:
+/// - If the session uses `None` / `"primary"`, returns the global primary LLM.
+/// - If the session has an explicit `"<prov_id>::<model>"` override and that model still exists,
+///   returns that provider + model.
+/// - If the overridden model was deleted from Settings, automatically resets the session back to
+///   `"primary"` in the database and falls back to the global primary LLM.
+pub fn find_llm_for_session(s: &Settings, session_id: &str) -> Option<(String, String, String, String)> {
+    let Some(raw) = crate::sessions::get_session_llm_model(session_id) else {
+        return find_active_llm(s);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("primary") {
+        return find_active_llm(s);
+    }
+    if let Some((pid, mdl)) = trimmed.split_once("::") {
+        let model_clean = mdl.trim();
+        if let Some(p) = provider_list(s).into_iter().find(|p| p.id == pid) {
+            let exists = p.llm_model.as_deref().map(str::trim) == Some(model_clean)
+                || p.advisor_model.as_deref().map(str::trim) == Some(model_clean)
+                || p.backup_llm_models.iter().any(|x| x.trim() == model_clean);
+            if exists {
+                if let Some((url, auth, _name)) = resolve_provider_chat(&p, None) {
+                    return Some((p.id.clone(), url, auth, model_clean.to_string()));
+                }
+            }
+        }
+    }
+    // Overridden model no longer exists (deleted from Settings): reset session to primary automatically.
+    crate::sessions::set_session_llm_model(session_id, Some("primary".to_string()));
+    find_active_llm(s)
 }
 
 pub fn find_active_advisor(s: &Settings) -> Option<(String, String, String, String)> {

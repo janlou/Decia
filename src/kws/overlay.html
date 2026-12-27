@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --accent: #7ee787;
+    --accent2: #58a6ff;
+    --core-bg: radial-gradient(circle at 35% 30%, #172033 0%, #09101d 100%);
+    --core-text: #f1f5f9;
+    --cap-bg: rgba(11, 18, 32, 0.90);
+    --cap-border: rgba(148, 163, 184, 0.24);
+    --cap-text: #e2e8f0;
+    --ring-track: rgba(255, 255, 255, 0.14);
+  }
+  [data-theme="light"] {
+    --accent: #15803d;
+    --accent2: #0284c7;
+    --core-bg: radial-gradient(circle at 35% 30%, #ffffff 0%, #eef2f7 100%);
+    --core-text: #0f172a;
+    --cap-bg: rgba(255, 255, 255, 0.95);
+    --cap-border: rgba(15, 23, 42, 0.14);
+    --cap-text: #0f172a;
+    --ring-track: rgba(15, 23, 42, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 260px;
+    height: 148px;
+    background: transparent !important;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  }
+  .wrap {
+    width: 260px;
+    height: 148px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding-top: 2px;
+    gap: 2px;
+  }
+  .stage {
+    width: 96px;
+    height: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .eq-canvas {
+    position: absolute;
+    inset: 0;
+    width: 96px;
+    height: 96px;
+    pointer-events: none;
+  }
+  .core {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--core-bg);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 72%, transparent);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 0 18px color-mix(in srgb, var(--accent) 32%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+    z-index: 2;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+  }
+  .cancel-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, rgba(239, 68, 68, 0.92) 0%, rgba(220, 38, 38, 0.72) 72%, rgba(239, 68, 68, 0.45) 100%);
+    transform: scale(0);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 0;
+    will-change: transform, opacity;
+  }
+  .stage.done .core {
+    border-color: rgba(16, 185, 129, 0.92);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 0 22px rgba(16, 185, 129, 0.45);
+  }
+  .stage.rejected .core {
+    border-color: rgba(239, 68, 68, 0.92);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 0 22px rgba(239, 68, 68, 0.45);
+  }
+  .spinner-ring {
+    position: absolute;
+    inset: -5px;
+    width: 66px;
+    height: 66px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+    z-index: 3;
+  }
+  .stage.loading .spinner-ring {
+    opacity: 1;
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .icon-mic, .icon-check, .icon-cross {
+    position: absolute;
+    z-index: 2;
+    transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .icon-mic {
+    opacity: 1;
+    transform: scale(1);
+    color: var(--core-text);
+  }
+  .icon-check {
+    opacity: 0;
+    transform: scale(0.5);
+    color: #10b981;
+  }
+  .icon-cross {
+    opacity: 0;
+    transform: scale(0.5);
+    color: #ef4444;
+  }
+  .stage.done .icon-mic,
+  .stage.rejected .icon-mic {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  .stage.done .icon-check {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .stage.rejected .icon-cross {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .caption {
+    max-width: 248px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--cap-bg);
+    border: 1px solid var(--cap-border);
+    color: var(--cap-text);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  }
+  .hotkey-hint {
+    margin-top: 2px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--cap-text);
+    opacity: 0.52;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cap-bg) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cap-border) 60%, transparent);
+    transition: opacity 0.16s ease;
+  }
+  .hotkey-hint.hidden {
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage" id="stage">
+    <canvas class="eq-canvas" id="eq" width="96" height="96"></canvas>
+    <div class="core" id="core">
+      <div class="cancel-fill" id="cancelFill"></div>
+      <svg class="spinner-ring" viewBox="0 0 66 66">
+        <circle cx="33" cy="33" r="29" fill="none" stroke="var(--ring-track)" stroke-width="3" />
+        <circle cx="33" cy="33" r="29" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="64 126" />
+      </svg>
+      <svg class="icon-mic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+        <line x1="12" y1="19" x2="12" y2="23"/>
+        <line x1="8" y1="23" x2="16" y2="23"/>
+      </svg>
+      <svg class="icon-check" viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      <svg class="icon-cross" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </div>
+  </div>
+  <div class="caption" id="cap">You called Decia — speak your command</div>
+  <div class="hotkey-hint" id="hotkeyHint">Hold Ctrl / Esc</div>
+</div>
+<script>
+const ACCENTS = {
+  green:  { a: '#7ee787', b: '#58a6ff', la: '#15803d', lb: '#0284c7' },
+  teal:   { a: '#5eead4', b: '#38bdf8', la: '#0f766e', lb: '#0369a1' },
+  amber:  { a: '#fbbf24', b: '#fb923c', la: '#b45309', lb: '#d97706' },
+  gold:   { a: '#ffd166', b: '#ef476f', la: '#b45309', lb: '#be123c' },
+  coral:  { a: '#f87171', b: '#fb923c', la: '#dc2626', lb: '#c2410c' },
+  red:    { a: '#ef4444', b: '#ff9d7a', la: '#b91c1c', lb: '#dc2626' },
+  violet: { a: '#c084fc', b: '#f0abfc', la: '#7e22ce', lb: '#9333ea' },
+  pink:   { a: '#f472b6', b: '#c084fc', la: '#be185d', lb: '#7e22ce' }
+};
+
+let accentC1 = '#7ee787';
+let accentC2 = '#58a6ff';
+
+function hexToRgba(hex, alpha) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length !== 6) return `rgba(126,231,135,${alpha})`;
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+const TEXTS = {
+  fa: {
+    listen: 'دشیا را صدا زدید، دستور خود را بگویید',
+    transcribing: 'در حال تبدیل صدا به متن...',
+    done: 'دستور آماده شد',
+    rejected: 'دستور تشخیص داده نشد',
+    cancelled: 'لغو شد',
+    cancelHint: 'نگه‌داشتن Ctrl یا Esc برای لغو'
+  },
+  en: {
+    listen: 'You called Decia — speak your command',
+    transcribing: 'Transcribing speech...',
+    done: 'Ready',
+    rejected: 'Not recognized',
+    cancelled: 'Cancelled',
+    cancelHint: 'Hold Ctrl / Esc to cancel'
+  },
+  zh: { listen: '您呼叫了 Decia — 请说出您的指令', transcribing: '正在转换语音...', done: '已就绪', rejected: '未识别', cancelled: '已取消', cancelHint: '按住 Ctrl / Esc 取消' },
+  es: { listen: 'Llamaste a Decia — di tu comando', transcribing: 'Transcribiendo...', done: 'Listo', rejected: 'No reconocido', cancelled: 'Cancelado', cancelHint: 'Mantén Ctrl / Esc para cancelar' },
+  de: { listen: 'Du hast Decia gerufen — sprich deinen Befehl', transcribing: 'Transkribiere...', done: 'Bereit', rejected: 'Nicht erkannt', cancelled: 'Abgebrochen', cancelHint: 'Ctrl / Esc halten zum Abbrechen' },
+  fr: { listen: 'Vous avez appelé Decia — dites votre commande', transcribing: 'Transcription...', done: 'Prêt', rejected: 'Non reconnu', cancelled: 'Annulé', cancelHint: 'Maintenir Ctrl / Esc pour annuler' },
+  ru: { listen: 'Вы вызвали Decia — скажите команду', transcribing: 'Распознавание...', done: 'Готово', rejected: 'Не распознано', cancelled: 'Отменено', cancelHint: 'Удерживайте Ctrl / Esc для отмены' }
+};
+
+let appLang = 'en';
+const capEl = document.getElementById('cap');
+const hotkeyHintEl = document.getElementById('hotkeyHint');
+function updateCancelHint() {
+  if (!hotkeyHintEl) return;
+  const dict = TEXTS[appLang] || TEXTS.en;
+  hotkeyHintEl.dir = (appLang === 'fa') ? 'rtl' : 'ltr';
+  hotkeyHintEl.textContent = dict.cancelHint || 'Hold Ctrl to cancel';
+}
+updateCancelHint();
+function setCaption(kind) {
+  const dict = TEXTS[appLang] || TEXTS.en;
+  capEl.dir = (appLang === 'fa') ? 'rtl' : 'ltr';
+  capEl.textContent = dict[kind] || dict.listen;
+  updateCancelHint();
+}
+
+function applyOverlayAppearance(theme, accent) {
+  const sysLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const isLight = (theme === 'light') || ((theme === 'system' || !theme) && sysLight);
+  document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
+  const A = ACCENTS[accent] || ACCENTS.green;
+  accentC1 = isLight ? A.la : A.a;
+  accentC2 = isLight ? A.lb : A.b;
+  document.documentElement.style.setProperty('--accent', accentC1);
+  document.documentElement.style.setProperty('--accent2', accentC2);
+}
+
+async function syncSettings() {
+  try {
+    const r = await fetch('/api/settings', { cache: 'no-store' });
+    if (r.ok) {
+      const s = await r.json();
+      if (s) {
+        if (s.lang) {
+          appLang = s.lang;
+          if (mode === 'listening') setCaption('listen');
+        }
+        applyOverlayAppearance(s.theme || 'system', s.accent || 'green');
+      }
+    }
+  } catch (_) {}
+}
+
+const stage = document.getElementById('stage');
+const coreEl = document.getElementById('core');
+const cancelFillEl = document.getElementById('cancelFill');
+const canvas = document.getElementById('eq');
+const ctx = canvas.getContext('2d');
+let targetLevel = 0.12;
+let curLevel = 0;
+let targetCancelP = 0;
+let curCancelP = 0;
+let mode = 'idle'; // 'idle' | 'listening' | 'loading' | 'done' | 'rejected'
+let phase = 0;
+let rafActive = false;
+
+function applyCancelVisual(p) {
+  if (!cancelFillEl || !coreEl) return;
+  const clamped = Math.max(0, Math.min(1, p));
+  if (clamped <= 0.002) {
+    cancelFillEl.style.transform = 'scale(0)';
+    cancelFillEl.style.opacity = '0';
+    coreEl.style.borderColor = '';
+    coreEl.style.boxShadow = '';
+  } else {
+    cancelFillEl.style.transform = `scale(${clamped.toFixed(4)})`;
+    cancelFillEl.style.opacity = `${(0.22 + clamped * 0.78).toFixed(3)}`;
+    if (mode === 'listening') {
+      coreEl.style.borderColor = `rgba(239, 68, 68, ${(0.35 + clamped * 0.6).toFixed(3)})`;
+      coreEl.style.boxShadow = `0 6px 20px rgba(0,0,0,0.35), 0 0 ${(14 + clamped * 14).toFixed(1)}px rgba(239, 68, 68, ${(0.18 + clamped * 0.45).toFixed(3)})`;
+    }
+  }
+}
+
+function startDraw() {
+  if (rafActive) return;
+  rafActive = true;
+  requestAnimationFrame(draw);
+}
+
+function draw() {
+  phase += 0.12;
+  const dest = (mode === 'listening') ? targetLevel : 0;
+  curLevel += (dest - curLevel) * 0.28;
+
+  const cancelDest = (mode === 'listening') ? targetCancelP : 0;
+  curCancelP += (cancelDest - curCancelP) * 0.48;
+  if (Math.abs(cancelDest - curCancelP) < 0.002) curCancelP = cancelDest;
+  applyCancelVisual(curCancelP);
+
+  ctx.clearRect(0, 0, 96, 96);
+  if (mode === 'listening' || curLevel > 0.015) {
+    const cx = 48, cy = 48, baseR = 30;
+    const bars = 24;
+    const boosted = Math.pow(Math.max(0, Math.min(1, curLevel)), 0.68);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR + 2 + boosted * 10, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(accentC1, 0.18 + boosted * 0.36);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    for (let i = 0; i < bars; i++) {
+      const ang = (i / bars) * Math.PI * 2 - Math.PI / 2;
+      const wave = 0.5 + 0.5 * Math.sin(phase * 1.5 + i * 0.85);
+      const barLen = 3.5 + boosted * 14.5 * wave;
+      const x1 = cx + Math.cos(ang) * baseR;
+      const y1 = cy + Math.sin(ang) * baseR;
+      const x2 = cx + Math.cos(ang) * (baseR + barLen);
+      const y2 = cy + Math.sin(ang) * (baseR + barLen);
+      const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+      grad.addColorStop(0, hexToRgba(accentC1, 0.78 + boosted * 0.22));
+      grad.addColorStop(1, hexToRgba(accentC2, 0.88 + boosted * 0.12));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+  if (mode === 'listening' || curLevel > 0.015 || curCancelP > 0.002) {
+    requestAnimationFrame(draw);
+  } else {
+    rafActive = false;
+  }
+}
+syncSettings();
+
+function connect() {
+  const es = new EventSource('/api/voice/events');
+  es.onmessage = (ev) => {
+    try {
+      const d = JSON.parse(ev.data || '{}');
+      if (d.ev === 'wake_detected') {
+        mode = 'listening';
+        targetLevel = 0.16;
+        targetCancelP = 0;
+        curCancelP = 0;
+        applyCancelVisual(0);
+        stage.className = 'stage';
+        if (hotkeyHintEl) hotkeyHintEl.classList.remove('hidden');
+        setCaption('listen');
+        syncSettings();
+        startDraw();
+      } else if (d.ev === 'voice_cancel_progress') {
+        targetCancelP = Math.max(0, Math.min(1, Number(d.progress) || 0));
+        startDraw();
+      } else if (d.ev === 'voice_level') {
+        if (mode === 'listening') {
+          targetLevel = Math.max(0.08, Math.min(1, Number(d.level) || 0));
+          startDraw();
+        }
+      } else if (d.ev === 'voice_transcribing') {
+        mode = 'loading';
+        targetLevel = 0;
+        targetCancelP = 0;
+        stage.className = 'stage loading';
+        if (hotkeyHintEl) hotkeyHintEl.classList.add('hidden');
+        setCaption('transcribing');
+      } else if (d.ev === 'voice_done') {
+        targetCancelP = 0;
+        if (hotkeyHintEl) hotkeyHintEl.classList.add('hidden');
+        if (d.accepted) {
+          mode = 'done';
+          targetLevel = 0;
+          stage.className = 'stage done';
+          setCaption('done');
+        } else if (d.cancelled) {
+          mode = 'rejected';
+          targetLevel = 0;
+          stage.className = 'stage rejected';
+          setCaption('cancelled');
+        } else {
+          mode = 'rejected';
+          targetLevel = 0;
+          stage.className = 'stage rejected';
+          setCaption('rejected');
+        }
+      }
+    } catch (_) {}
+  };
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) {
+      setTimeout(connect, 2000);
+    }
+  };
+}
+connect();
+</script>
+</body>
+</html>
