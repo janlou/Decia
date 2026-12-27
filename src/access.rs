@@ -832,7 +832,9 @@ pub async fn access_gate_mcp(
         access_allow().lock().unwrap_or_else(|e| e.into_inner())
             .get(&allow_key).cloned().unwrap_or_default();
 
-    let mut denied_dirs: Vec<String> = Vec::new();
+    // Deduplicate targets by gate_key, keeping is_write=true if any target in this call writes to that dir.
+    // Prevents prompting twice back-to-back (first read, then write) for the same folder (e.g. Kroma open+save).
+    let mut deduped: Vec<(String, bool)> = Vec::new();
     for t in targets {
         if t.is_url && !t.value.to_ascii_lowercase().starts_with("file://") {
             continue;
@@ -849,9 +851,26 @@ pub async fn access_gate_mcp(
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| d_key.clone());
-        let gate_key = if std::path::Path::new(&d_key).is_dir() { d_key.clone() } else { display_dir.clone() };
+        let gate_key = if std::path::Path::new(&d_key).is_dir() { d_key } else { display_dir };
+        if let Some(existing) = deduped.iter_mut().find(|(k, _)| k == &gate_key) {
+            if t.is_write {
+                existing.1 = true;
+            }
+        } else {
+            deduped.push((gate_key, t.is_write));
+        }
+    }
 
-        if run_allow.contains(&gate_key) || is_session_allowed_dir(&gate_key, &gate_key, &session_allowed) {
+    let mut denied_dirs: Vec<String> = Vec::new();
+    for (gate_key, is_write) in deduped {
+        let perm_key = if is_write { format!("w:{}", gate_key) } else { format!("r:{}", gate_key) };
+        let w_key = format!("w:{}", gate_key);
+        let has_run = run_allow.contains(&perm_key) || run_allow.contains(&w_key);
+        let has_sess = session_allowed.contains(&perm_key)
+            || session_allowed.contains(&w_key)
+            || is_session_allowed_dir(&gate_key, &perm_key, &session_allowed)
+            || is_session_allowed_dir(&gate_key, &w_key, &session_allowed);
+        if has_run || has_sess {
             continue;
         }
         if run_noask.contains(&gate_key) {
@@ -859,7 +878,7 @@ pub async fn access_gate_mcp(
             continue;
         }
         const MCP_ASK_TIMEOUT_SECS: u64 = 30;
-        let kind = if t.is_write { "write" } else { "read" };
+        let kind = if is_write { "write" } else { "read" };
         static MCP_ASK_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let ask_id = format!("ask-{}-mcp-{}", session_id, MCP_ASK_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         let (tx, rx) = tokio::sync::oneshot::channel::<String>();
@@ -883,14 +902,14 @@ pub async fn access_gate_mcp(
         emit(serde_json::json!({"ev": "access_reply", "ask_id": ask_id, "answer": ans, "dir": gate_key, "timed_out": timed_out}));
         match ans.as_str() {
             "once" => {
-                run_allow.insert(gate_key);
+                run_allow.insert(perm_key);
             }
             "allow" => {
                 access_allow().lock().unwrap_or_else(|e| e.into_inner())
                     .entry(allow_key.clone())
                     .or_insert_with(std::collections::HashSet::new)
-                    .insert(gate_key.clone());
-                run_allow.insert(gate_key);
+                    .insert(perm_key.clone());
+                run_allow.insert(perm_key);
             }
             _ => {
                 run_noask.insert(gate_key.clone());

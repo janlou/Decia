@@ -410,8 +410,7 @@ function executeQueuedMessage(item, sid){
 
   if(!SESS.id || SESS.id === targetSid){
     const c = document.getElementById('messages');
-    const en = c.querySelector('.empty-notice');
-    if(en) en.remove();
+    c.querySelectorAll('.empty-notice, .reverted-notice').forEach(el => el.remove());
 
     const userEls = renderUserBubble(item.text || '', item.ts || Date.now(), false, null, item.attachments, item.folders, true);
 
@@ -805,11 +804,8 @@ if(shouldAutoRevert){
   }
   const msgContainer=document.getElementById('messages');
   if(msgContainer && msgContainer.children.length===0){
-    if(sid){
-      const n=document.createElement('div');
-      n.className='bubble system reverted-notice';
-      n.innerHTML='<div class="label">System</div><span lang-en>No messages in this session yet.</span><span lang-fa>هنوز پیامی در این سشن وجود ندارد.</span>';
-      msgContainer.appendChild(n);
+    if(sid && typeof showNoMessagesNotice==='function'){
+      showNoMessagesNotice();
     } else if(typeof showEmptySessionNotice==='function'){
       showEmptySessionNotice();
     }
@@ -1671,7 +1667,11 @@ function clearCurrentSessionMessages(){
     if(d.ok){
       const c = document.getElementById('messages');
       if(c) c.innerHTML = '';
-      showEmptySessionNotice();
+      if(sid && typeof showNoMessagesNotice==='function'){
+        showNoMessagesNotice();
+      } else {
+        showEmptySessionNotice();
+      }
       setTimeout(refreshCtx, 300);
     }
   });
@@ -2085,8 +2085,7 @@ if(isWorking){
   return;
 }
 const c=document.getElementById('messages');
-const en=c.querySelector('.empty-notice');
-if(en)en.remove();
+c.querySelectorAll('.empty-notice, .reverted-notice').forEach(el=>el.remove());
 
 const sentAttachments = [...PENDING_ATTACHMENTS];
 PENDING_ATTACHMENTS = [];

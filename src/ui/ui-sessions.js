@@ -795,6 +795,15 @@ function showEmptySessionNotice(){
   if(m)m.innerHTML=EMPTY_SESSION_NOTICE_HTML;
   if(typeof syncEmptyProjPickerLabel==='function') syncEmptyProjPickerLabel();
 }
+function showNoMessagesNotice(){
+  const m=document.getElementById('messages');
+  if(!m)return;
+  m.innerHTML='';
+  const n=document.createElement('div');
+  n.className='bubble system reverted-notice';
+  n.innerHTML='<div class="label">System</div><span lang-en>No messages in this session yet.</span><span lang-fa>هنوز پیامی در این سشن وجود ندارد.</span>';
+  m.appendChild(n);
+}
 
 /* open a stored session: fresh page (messages + rail reset), then replay */
 function openSession(id){
@@ -858,7 +867,7 @@ function openSession(id){
     if(SESS.id!==id || window._openSessionSeq!==myOpenSeq)return;
     const evs=(d.events||[]).filter(Boolean);
     if(evs.length===0){
-      showEmptySessionNotice();
+      showNoMessagesNotice();
     }else{
       const runningSession=SESS_RUNS[id];
       let lastUserMsgIdx=-1;

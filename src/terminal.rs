@@ -849,10 +849,18 @@ where
 
         let detected_paths = extract_paths_from_cmd(cmd_trimmed);
         for path in detected_paths {
+            if crate::sandbox::is_protected_decia_path(&path) {
+                return Err(format!("Sandbox Blocked: Access to protected Decia storage '{}' is prohibited.", path));
+            }
             let p_key = crate::sandbox::canonical_cmp_string(&path, Some(&project_dir));
             let p_norm = p_key.replace('\\', "/").to_lowercase();
             let p_tail = if p_norm.len() >= 3 && p_norm.as_bytes()[1] == b':' { &p_norm[2..] } else { p_norm.as_str() };
-            if matches!(p_tail, "/dev/null" | "/dev/stdout" | "/dev/stderr" | "nul" | "/nul") {
+            if matches!(p_tail, "/dev/null" | "/dev/stdout" | "/dev/stderr" | "nul" | "/nul")
+                || p_tail == "/tmp"
+                || p_tail.starts_with("/tmp/")
+                || p_tail == "/var/tmp"
+                || p_tail.starts_with("/var/tmp/")
+            {
                 continue;
             }
             if crate::sandbox::canonical_path_inside_with_base(&path, Some(&project_dir), &project_dir)
@@ -861,9 +869,6 @@ where
                 || crate::access::is_session_allowed_dir(&path, &p_key, &global_allowed)
             {
                 continue;
-            }
-            if crate::sandbox::is_protected_decia_path(&path) {
-                return Err(format!("Sandbox Blocked: Access to protected Decia storage '{}' is prohibited.", path));
             }
             let ask_id = format!("ask-{}-term-{}", session_id, crate::sessions::now_ms());
             // Insert BEFORE emit so an instant click on Once/Allow/Deny can never race!

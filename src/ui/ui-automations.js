@@ -536,9 +536,8 @@ async function syncActiveSessionEvents(sessionId){
       const msgContainer = document.getElementById('messages');
       if(!msgContainer || SESS.id !== sessionId) return;
 
-      const emptyNotice = msgContainer.querySelector('.empty-notice');
-      if(emptyNotice && evs.length > 0){
-        emptyNotice.remove();
+      if(evs.length > 0){
+        msgContainer.querySelectorAll('.empty-notice, .reverted-notice').forEach(el => el.remove());
       }
 
       // Check rendered user message timestamps

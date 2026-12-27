@@ -903,9 +903,68 @@ fn is_path_like_key(key: &str) -> bool {
 
 fn tool_implies_write(tool_name: &str) -> bool {
     let t = tool_name.to_ascii_lowercase();
-    ["write", "create", "edit", "modify", "update", "patch", "delete", "remove", "unlink", "rmdir", "mkdir", "move", "rename", "copy", "save", "append", "put", "post", "upload", "exec", "run", "shell"]
-        .iter()
-        .any(|kw| t.contains(kw))
+    [
+        "write", "create", "edit", "modify", "update", "patch", "delete", "remove", "unlink",
+        "rmdir", "mkdir", "move", "rename", "copy", "save", "export", "render", "convert",
+        "extract", "unzip", "zip", "compress", "resize", "download", "dump", "append", "put",
+        "post", "upload", "exec", "run", "shell",
+    ]
+    .iter()
+    .any(|kw| t.contains(kw))
+}
+
+/// Extract file paths embedded inside pipe/script DSL strings such as
+/// `open('/tmp/in.png') | ... | save('/tmp/out.jpg')` (e.g. decia-kroma `edit_pipeline`).
+fn extract_pipe_paths(s: &str, seen: &mut HashSet<String>, out: &mut Vec<McpTarget>) {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'(' {
+            let end_name = i;
+            let mut start_name = i;
+            while start_name > 0
+                && (bytes[start_name - 1].is_ascii_alphanumeric() || bytes[start_name - 1] == b'_')
+            {
+                start_name -= 1;
+            }
+            let fn_name = s[start_name..end_name].to_ascii_lowercase();
+            let is_write_op = matches!(
+                fn_name.as_str(),
+                "save" | "export" | "export_image" | "export_html" | "export_pdf" | "write" | "dump" | "save_as"
+            );
+            let is_read_op = matches!(
+                fn_name.as_str(),
+                "open" | "load" | "read" | "import" | "import_html" | "append_html"
+            );
+            if is_write_op || is_read_op {
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let quote = bytes[j];
+                    j += 1;
+                    let start_arg = j;
+                    while j < bytes.len() && bytes[j] != quote {
+                        j += 1;
+                    }
+                    let candidate = s[start_arg..j].trim();
+                    if !candidate.is_empty()
+                        && candidate.len() <= 1024
+                        && !candidate.contains('\n')
+                        && seen.insert(candidate.to_string())
+                    {
+                        out.push(McpTarget {
+                            value: candidate.to_string(),
+                            is_url: candidate.to_ascii_lowercase().starts_with("file://"),
+                            is_write: is_write_op,
+                        });
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
 }
 
 /// Recursively extract every path-like and URL-like value from arbitrary MCP
@@ -919,7 +978,13 @@ pub fn extract_mcp_targets(tool_name: &str, args: &serde_json::Value) -> Vec<Mcp
         match val {
             serde_json::Value::String(s) => {
                 let trimmed = s.trim();
-                if trimmed.is_empty() || trimmed.len() > 1024 {
+                if trimmed.is_empty() {
+                    return;
+                }
+                if trimmed.contains('(') && trimmed.contains(')') && (trimmed.contains('"') || trimmed.contains('\'')) {
+                    extract_pipe_paths(trimmed, seen, out);
+                }
+                if trimmed.len() > 1024 {
                     return;
                 }
                 let lower = trimmed.to_ascii_lowercase();
@@ -1212,5 +1277,30 @@ mod win_ffi {
         pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
         pub fn TerminateJobObject(hJob: isize, uExitCode: u32) -> i32;
         pub fn CloseHandle(hObject: isize) -> i32;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_export_image_is_gated_as_write() {
+        let args = serde_json::json!({
+            "image_id": "img_0",
+            "path": "/tmp/sample/output.jpg"
+        });
+        let targets = extract_mcp_targets("export_image", &args);
+        assert!(targets.iter().any(|t| t.value == "/tmp/sample/output.jpg" && t.is_write));
+    }
+
+    #[test]
+    fn mcp_edit_pipeline_extracts_read_and_write_paths() {
+        let args = serde_json::json!({
+            "pipeline": "open('/tmp/sample/in.png') | blur(2) | save('/tmp/sample/out.jpg')"
+        });
+        let targets = extract_mcp_targets("edit_pipeline", &args);
+        assert!(targets.iter().any(|t| t.value == "/tmp/sample/in.png" && !t.is_write));
+        assert!(targets.iter().any(|t| t.value == "/tmp/sample/out.jpg" && t.is_write));
     }
 }
