@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="assets/decia_icon.png" alt="Decia Logo" width="88" />
-
-# Decia
-
-**Speed by Decision, Power by LLM**
+<img width="1920" height="762" alt="postercuted" src="https://github.com/user-attachments/assets/234f64b3-0a84-4d4c-8ef6-88a357eda8d2" />
 
 *A fast, token-efficient desktop AI coding & automation agent built in Rust.*
 
