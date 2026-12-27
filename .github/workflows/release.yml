@@ -63,6 +63,10 @@ jobs:
       - name: Build Tauri Desktop Bundle (macOS & Linux)
         if: matrix.platform != 'windows-latest' && (github.event_name == 'push' || !inputs.windows_only)
         working-directory: src-tauri
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          CMAKE_OSX_DEPLOYMENT_TARGET: "11.0"
+          GGML_NATIVE: "OFF"
         run: cargo tauri build ${{ matrix.args }}
 
       - name: Build Windows Binary & Custom NSIS Installer
@@ -72,7 +76,7 @@ jobs:
           cd src-tauri
           cargo tauri build --no-bundle
           cd ..
-          Copy-Item -Force "src-tauri\target\release\decia-desktop.exe" "installer_nsis\Decia.exe"
+          Copy-Item -Force "src-tauri\target\release\decia-desktop.exe" "installer\Decia.exe"
           New-Item -ItemType Directory -Force -Path "target" | Out-Null
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             $nsisExe = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
@@ -83,7 +87,7 @@ jobs:
               $env:Path += ";${env:ProgramFiles(x86)}\NSIS"
             }
           }
-          makensis "installer_nsis\installer.nsi"
+          makensis "installer\installer.nsi"
 
       - name: Generate SHA-256 Checksums
         if: github.event_name == 'push' || !inputs.windows_only || matrix.platform == 'windows-latest'

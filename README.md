@@ -56,7 +56,7 @@ Decia's Rust + Tauri v2 architecture keeps memory and CPU footprint low. Enablin
 - `src/` — Rust backend core (Axum HTTP/NDJSON server, SQLite storage, OS sandbox, agent loop, decision/advisor engine, `builtins/` for DAP, Decia Writer & Decia UI Kit, local embeddings, voice/audio, and embedded Vanilla JS/CSS UI)
 - `src-tauri/` — Desktop shell (native WebView2 / WKWebView / WebKitGTK, tray & multi-OS bundling)
 - `vendor/whisper-rs-sys/` — Patched local build of `whisper.cpp` bindings required for offline voice transcription
-- `installer/` & `installer_nsis/` — Desktop installer packaging
+- `installer/` — Windows NSIS installer packaging
 - `assets/` — Application icons and vector assets
 
 ---
