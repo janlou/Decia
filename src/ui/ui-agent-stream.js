@@ -1172,7 +1172,7 @@ function canonicalToolDisplayName(tool){
 /* one collapse PER ATTEMPT: head = tool + args summary; open while running */
 function tcallHtml(tool,args,status){
 const displayTool = canonicalToolDisplayName(tool);
-const short = (displayTool === 'batch') ? '' : (args||[]).map(s=>formatToolArgShort(displayTool, s)).filter(Boolean).join(' · ');
+const short = (displayTool === 'batch' || displayTool === 'run_flow') ? '' : (args||[]).map(s=>formatToolArgShort(displayTool, s)).filter(Boolean).join(' · ');
 let nameClass='tcall-name';
 let badge='';
 if(status==='ok'){

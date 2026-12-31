@@ -269,23 +269,41 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
             &["pipeline"],
         ));
     }
-    tools.push(fn_schema(
-        "batch",
-        "PREFERRED for 2+ ordered steps (write/edit/run). Sequential, stops on first error, blocks finish/batch. Returns compact ok per step + last/error output.",
-        serde_json::json!({
-            "steps": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "tool": { "type": "string" },
-                        "args": { "type": "object" }
-                    },
-                    "required": ["tool", "args"]
+    // Temporarily disabled in favor of `run_flow` (kept intact for quick re-enable if needed).
+    const ENABLE_BATCH_TOOL: bool = false;
+    if ENABLE_BATCH_TOOL {
+        tools.push(fn_schema(
+            "batch",
+            "PREFERRED for 2+ ordered steps (write/edit/run). Sequential, stops on first error, blocks finish/batch. Returns compact ok per step + last/error output.",
+            serde_json::json!({
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "tool": { "type": "string" },
+                            "args": { "type": "object" }
+                        },
+                        "required": ["tool", "args"]
+                    }
                 }
-            }
+            }),
+            &["steps"],
+        ));
+    }
+    let has_decision = !crate::providers::find_active_decision_engines(&crate::storage::read_settings()).is_empty();
+    let run_flow_desc = if has_decision {
+        "STRONGLY PREFERRED for 2+ steps, loops, branching, filtering, or multi-file tasks (saves round-trips & tokens). Runs Python 3 via stdin; only print() enters context. Helpers: decia.read(path,start_line,end_line), decia.outline(path,max_items), decia.glob_read(glob,pattern,ctx), decia.checkpoint(name,data), decia.get_checkpoint(name), decia.clear_checkpoint(name), decia.ask(question,options,context) [choice-only decision engine], decia.write(path,content), decia.edit(path,target,replacement), decia.find(pattern,path), decia.search(pattern,path,mode), decia.shell(command,cwd), decia.web_fetch(url), decia.web_search(query), decia.mcp(name,**args), decia.call(tool,**args). Blocks finish/run_flow/batch."
+    } else {
+        "PREFERRED for 2+ steps, loops, filtering, or multi-file tasks (saves round-trips & tokens). Runs Python 3 via stdin; only print() enters context. Helpers: decia.read(path,start_line,end_line), decia.outline(path,max_items), decia.glob_read(glob,pattern,ctx), decia.checkpoint(name,data), decia.get_checkpoint(name), decia.clear_checkpoint(name), decia.write(path,content), decia.edit(path,target,replacement), decia.find(pattern,path), decia.search(pattern,path,mode), decia.shell(command,cwd), decia.web_fetch(url), decia.web_search(query), decia.mcp(name,**args), decia.call(tool,**args). Blocks finish/run_flow/batch."
+    };
+    tools.push(fn_schema(
+        "run_flow",
+        run_flow_desc,
+        serde_json::json!({
+            "script": { "type": "string", "description": "Python 3 script using `decia.*`; print() only the compact summary needed." }
         }),
-        &["steps"],
+        &["script"],
     ));
     tools.push(fn_schema(
         "remember",
@@ -310,14 +328,14 @@ pub fn core_tool_schemas(include_advisor: bool, settings: &Settings) -> Vec<serd
     }
     if !crate::providers::find_active_decision_engines(settings).is_empty() {
         tools.push(fn_schema(
-            "decision",
-            "Zero-output-token fast classifier/choice (batch parallel calls for multiple decisions).",
+            "ask",
+            "Zero-output-token choice/decision engine (same as decia.ask in run_flow).",
             serde_json::json!({
-                "state": { "type": "string", "description": "Context to evaluate." },
-                "instructions": { "type": "string", "description": "Question to decide." },
-                "criteria": { "type": "object", "description": "Option {key:desc} map for choice; omit for yes/no." }
+                "question": { "type": "string", "description": "Question to decide." },
+                "options": { "type": "object", "description": "Option {key:desc} map for choice; omit for yes/no." },
+                "context": { "type": "string", "description": "Context to evaluate." }
             }),
-            &["state", "instructions"],
+            &["question", "context"],
         ));
     }
     if settings.is_subagents_enabled() {
@@ -521,10 +539,18 @@ pub fn session_native_tools_with_mode(
     }
     if !session_id.is_empty() {
         if let Some(sess_tools) = crate::sessions::get_valid_session_tools(session_id, 86_400) {
-            let mcp_only: Vec<String> = sess_tools.into_iter().filter(|t| t.starts_with("mcp:")).collect();
+            let mut mcp_only: Vec<String> = sess_tools.into_iter().filter(|t| t.starts_with("mcp:")).collect();
+            mcp_only.sort();
+            mcp_only.dedup();
             tools.extend(mcp_tool_schemas(&mcp_only));
         }
     }
+    // Keep tool schema ordering strictly deterministic for maximum provider prompt-cache hit rate.
+    tools.sort_by(|a, b| {
+        let na = a.pointer("/function/name").and_then(|v| v.as_str()).unwrap_or("");
+        let nb = b.pointer("/function/name").and_then(|v| v.as_str()).unwrap_or("");
+        na.cmp(nb)
+    });
     tools
 }
 
@@ -566,7 +592,7 @@ pub fn is_read_only_tool(name: &str) -> bool {
     )
 }
 
-fn resolve_proj_path(raw: &str, session_proj: &str) -> String {
+pub fn resolve_proj_path(raw: &str, session_proj: &str) -> String {
     let cleaned = clean_path_input(raw);
     if cleaned.is_empty() {
         return if session_proj.is_empty() { ".".to_string() } else { session_proj.to_string() };
@@ -937,6 +963,7 @@ pub fn tool_call_to_exec_args(
         "writer_edit" => ("writer_edit".to_string(), vec![args.to_string()]),
         "remember" => ("remember".to_string(), vec![get_str("rule")]),
         "batch" => ("batch".to_string(), vec![args.to_string()]),
+        "run_flow" => ("run_flow".to_string(), vec![args.to_string()]),
         "manage_automation" => {
             let action = get_str("action");
             let name = get_str("name");
@@ -977,16 +1004,26 @@ pub fn tool_call_to_exec_args(
             )
         }
         "advisor" => ("advisor".to_string(), vec![get_str("question")]),
-        "decision" => {
+        "ask" | "decision" => {
+            let state = args
+                .get("context")
+                .or_else(|| args.get("state"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let instructions = args
+                .get("question")
+                .or_else(|| args.get("instructions"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let criteria = args
-                .get("criteria")
+                .get("options")
+                .or_else(|| args.get("criteria"))
                 .filter(|v| v.is_object())
                 .map(|v| v.to_string())
                 .unwrap_or_default();
-            (
-                "decision".to_string(),
-                vec![get_str("state"), get_str("instructions"), criteria],
-            )
+            ("ask".to_string(), vec![state, instructions, criteria])
         }
         other => (other.to_string(), vec![args.to_string()]),
     }

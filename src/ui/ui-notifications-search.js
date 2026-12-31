@@ -854,13 +854,18 @@ function initChatSearchListeners() {
       return;
     }
 
-    // Tab: Open / Toggle Sessions List (when not editing text in inputs)
+    // Tab: Open / Toggle Sessions List (also works when compose box is focused, blurring compose)
     if (e.key === 'Tab') {
-      const activeTag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toLowerCase() : '';
-      const isEditable = activeTag === 'input' || activeTag === 'textarea' || (document.activeElement && document.activeElement.isContentEditable);
+      const activeEl = document.activeElement;
+      const activeTag = (activeEl && activeEl.tagName) ? activeEl.tagName.toLowerCase() : '';
+      const isCompose = Boolean(activeEl && (activeEl.id === 'compose' || (typeof composeEl !== 'undefined' && activeEl === composeEl)));
+      const isEditable = !isCompose && (activeTag === 'input' || activeTag === 'textarea' || (activeEl && activeEl.isContentEditable));
       if (!isEditable && (typeof isSlashCmdPopVisible !== 'function' || !isSlashCmdPopVisible())) {
         e.preventDefault();
         e.stopPropagation();
+        if (isCompose && typeof activeEl.blur === 'function') {
+          activeEl.blur();
+        }
         SessionsToggle();
         return;
       }

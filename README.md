@@ -5,7 +5,7 @@
 
 *A fast, token-efficient desktop AI coding & automation agent built in Rust.*
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](#building-desktop-app-from-source)
 [![Core](https://img.shields.io/badge/Backend-Rust-orange.svg)](#architecture)
 
@@ -84,4 +84,4 @@ Automated CI and multi-OS release builds (Windows, macOS Apple Silicon/Intel, an
 
 ## License
 
-Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) for full terms.
+Licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see [LICENSE](LICENSE) for full terms.

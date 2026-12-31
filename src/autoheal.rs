@@ -87,7 +87,22 @@ pub fn detect_fast_diagnostics_command(
         return None;
     }
 
-    if project_root.join("Cargo.toml").exists() {
+    let ext = edited_file
+        .and_then(|f| f.extension())
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let fname = edited_file
+        .and_then(|f| f.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let is_rust_change = edited_file.is_none()
+        || ext == "rs"
+        || fname == "cargo.toml"
+        || fname == "cargo.lock";
+    if is_rust_change && project_root.join("Cargo.toml").exists() {
         return Some(VerificationCmd {
             program: "cargo".to_string(),
             args: vec!["check".to_string(), "--message-format=short".to_string()],
@@ -95,7 +110,10 @@ pub fn detect_fast_diagnostics_command(
         });
     }
 
-    if project_root.join("tsconfig.json").exists() {
+    let is_ts_change = edited_file.is_none()
+        || matches!(ext.as_str(), "ts" | "tsx" | "mts" | "cts" | "js" | "jsx")
+        || fname == "tsconfig.json";
+    if is_ts_change && project_root.join("tsconfig.json").exists() {
         return Some(VerificationCmd {
             program: "npx".to_string(),
             args: vec!["tsc".to_string(), "--noEmit".to_string()],

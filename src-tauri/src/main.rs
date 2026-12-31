@@ -173,8 +173,10 @@ fn main() {
                     };
                     match cmd {
                         ChildBrowserCmd::Open { url, x, y, w, h: bh } => {
-                            let safe_url = if url.starts_with("http://") || url.starts_with("https://") {
+                            let safe_url = if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://") {
                                 url
+                            } else if url.len() >= 3 && url.as_bytes()[0].is_ascii_alphabetic() && url.as_bytes()[1] == b':' {
+                                format!("file:///{}", url.replace('\\', "/"))
                             } else {
                                 format!("https://{}", url)
                             };
@@ -242,7 +244,7 @@ fn main() {
                             })
                             .on_navigation(|nav_url| {
                                 let u = nav_url.to_string();
-                                if u.starts_with("http://") || u.starts_with("https://") {
+                                if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("file://") {
                                     decia::platform::update_child_browser_state(|st| {
                                         st.active = true;
                                         st.url = u;
@@ -299,8 +301,10 @@ fn main() {
                             }
                         }
                         ChildBrowserCmd::Navigate { url } => {
-                            let safe_url = if url.starts_with("http://") || url.starts_with("https://") {
+                            let safe_url = if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://") {
                                 url
+                            } else if url.len() >= 3 && url.as_bytes()[0].is_ascii_alphabetic() && url.as_bytes()[1] == b':' {
+                                format!("file:///{}", url.replace('\\', "/"))
                             } else {
                                 format!("https://{}", url)
                             };
@@ -463,7 +467,12 @@ fn main() {
                     let wake_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
                     let overlay_open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let mut rx = decia::kws::subscribe_events();
-                    while let Ok(ev) = rx.blocking_recv() {
+                    loop {
+                        let ev = match rx.blocking_recv() {
+                            Ok(v) => v,
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        };
                         let kind = ev.get("ev").and_then(|v| v.as_str()).unwrap_or("");
                         if kind == "wake_detected" {
                             // Never open or duplicate a second widget while the previous one is still open/closing.
@@ -475,7 +484,18 @@ fn main() {
                                 let my_gen = wake_gen.load(std::sync::atomic::Ordering::SeqCst);
                                 overlay_open.store(true, std::sync::atomic::Ordering::SeqCst);
                                 decia::kws::set_voice_overlay_busy(true);
-                                let _ = ov.show();
+                                #[cfg(windows)]
+                                {
+                                    if let Ok(hwnd) = ov.hwnd() {
+                                        decia::platform::show_overlay_no_activate(hwnd.0 as isize);
+                                    } else {
+                                        let _ = ov.show();
+                                    }
+                                }
+                                #[cfg(not(windows))]
+                                {
+                                    let _ = ov.show();
+                                }
                                 // Safety watchdog: never leave the voice overlay stuck open forever if an event is dropped.
                                 let wg = wake_gen.clone();
                                 let oo = overlay_open.clone();
@@ -485,6 +505,10 @@ fn main() {
                                     if wg.load(std::sync::atomic::Ordering::SeqCst) == my_gen
                                         && oo.load(std::sync::atomic::Ordering::SeqCst)
                                     {
+                                        #[cfg(windows)]
+                                        if let Ok(hwnd) = ov_h.hwnd() {
+                                            decia::platform::hide_overlay(hwnd.0 as isize);
+                                        }
                                         let _ = ov_h.hide();
                                         oo.store(false, std::sync::atomic::Ordering::SeqCst);
                                         decia::kws::set_voice_overlay_busy(false);
@@ -501,6 +525,10 @@ fn main() {
                             std::thread::spawn(move || {
                                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                                 if wg.load(std::sync::atomic::Ordering::SeqCst) == my_gen {
+                                    #[cfg(windows)]
+                                    if let Ok(hwnd) = ov_h.hwnd() {
+                                        decia::platform::hide_overlay(hwnd.0 as isize);
+                                    }
                                     let _ = ov_h.hide();
                                     oo.store(false, std::sync::atomic::Ordering::SeqCst);
                                     decia::kws::set_voice_overlay_busy(false);

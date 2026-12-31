@@ -577,7 +577,10 @@ function resumeWaitingForEdit(){
 }
 
 function updateSendWorkingUI(){
-  const isWorking = Boolean((SESS.id && SESS_RUNS[SESS.id]) || (WAITING_FOR_EDIT && WAITING_FOR_EDIT.sid === SESS.id));
+  const sid = (typeof SESS !== 'undefined' && SESS && SESS.id) ? SESS.id : '';
+  const hasLimitBanner = Boolean(sid && typeof SESSION_LIMIT_BANNERS !== 'undefined' && SESSION_LIMIT_BANNERS[sid]);
+  const hasRetryBanner = Boolean(sid && typeof SESSION_RETRY_BANNERS !== 'undefined' && SESSION_RETRY_BANNERS[sid]);
+  const isWorking = Boolean((sid && SESS_RUNS[sid]) || (WAITING_FOR_EDIT && WAITING_FOR_EDIT.sid === sid) || hasLimitBanner || hasRetryBanner);
   setSendWorking(isWorking);
   renderQueuedTray();
 }
@@ -604,6 +607,8 @@ ACTIVE_RUN=runObj;
 if(targetSid){
   SESS_RUNS[targetSid]=runObj;
   delete SESS_QUEUE_DISPATCHING[targetSid];
+  if(typeof clearComposeDraft==='function') clearComposeDraft(targetSid);
+  if(typeof refreshSessRowIndicators==='function') refreshSessRowIndicators();
 }
 if(sid && sid !== targetSid){ delete SESS_QUEUE_DISPATCHING[sid]; }
 updateSendWorkingUI();
@@ -664,7 +669,7 @@ if(targetSid){
 }
 }).finally(()=>{
 const isRateLimitPaused = Boolean(targetSid && SESSION_LIMIT_BANNERS[targetSid]);
-if(targetSid&&SESS_RUNS[targetSid]===runObj){delete SESS_RUNS[targetSid];}
+if(targetSid&&SESS_RUNS[targetSid]===runObj){delete SESS_RUNS[targetSid];if(typeof refreshSessRowIndicators==='function')refreshSessRowIndicators();}
 if(ACTIVE_RUN===runObj){ACTIVE_RUN=null;}
 if(!isRateLimitPaused){
   if(runObj.userRow){
@@ -774,10 +779,28 @@ const run=(sid&&SESS_RUNS[sid])||null;
 const activeBubble=(run&&run.bubble)?run.bubble:null;
 const userRow=(run&&run.userRow&&document.body.contains(run.userRow))?run.userRow:null;
 const hasAnyStep=activeBubble?Boolean(activeBubble.querySelector('.tcall, .subtask-hdr, .subagent-card, .txt, .diff-pill-btn')):true;
-const shouldAutoRevert=Boolean(run && !run.isEditing && userRow && !hasAnyStep);
+const msgListEl=document.getElementById('messages');
+const userMsgCount=msgListEl?msgListEl.querySelectorAll('.msg-row.user').length:0;
+const isFirstAndOnlyMsg=userMsgCount<=1;
+const shouldAutoRevert=Boolean(run && !run.isEditing && userRow && !hasAnyStep && !isFirstAndOnlyMsg);
 
-if(sid&&SESS_RUNS[sid]){delete SESS_RUNS[sid];}
+if(sid&&SESS_RUNS[sid]){delete SESS_RUNS[sid];if(typeof refreshSessRowIndicators==='function')refreshSessRowIndicators();}
 if(ACTIVE_RUN && (!sid || ACTIVE_RUN.sid === sid)){ACTIVE_RUN=null;}
+// If user manually clicks Stop while a limit or retry banner is visible, dismiss it too.
+let stoppedPausedBubble = null;
+if(sid && typeof SESSION_LIMIT_BANNERS !== 'undefined' && SESSION_LIMIT_BANNERS[sid]){
+  stoppedPausedBubble = SESSION_LIMIT_BANNERS[sid].bubble || null;
+  if(typeof clearRateLimitEntry === 'function') clearRateLimitEntry(sid, true);
+}
+if(sid && typeof SESSION_RETRY_BANNERS !== 'undefined' && SESSION_RETRY_BANNERS[sid]){
+  if(!stoppedPausedBubble) stoppedPausedBubble = SESSION_RETRY_BANNERS[sid].bubble || null;
+  delete SESSION_RETRY_BANNERS[sid];
+  if(typeof syncConnRetryBanner === 'function') syncConnRetryBanner();
+}
+if(stoppedPausedBubble && document.body.contains(stoppedPausedBubble)){
+  stoppedPausedBubble.querySelectorAll('.subtask-spinner').forEach(sp => sp.remove());
+  if(typeof collapseAgentFlow === 'function') collapseAgentFlow(stoppedPausedBubble, null, 'Stopped');
+}
 updateSendWorkingUI();
 hideAccessBanner();
 if(shouldAutoRevert){

@@ -1012,26 +1012,33 @@ body[data-theme="light"],
             </div>
           </div>
 
-          <!-- Second Row: Unified Optional Models box with standalone modals for Title Generator & Transcription -->
+          <!-- Second Row: Unified Optional Models box (collapsed by default) with standalone modals -->
           <div class="prov-title-gen-row" id="provTitleGenRow" style="margin-bottom:1rem;">
-            <div class="prov-optional-bar">
-              <span class="prov-optional-bar-label">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.8 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                <span lang-en>Optional Models</span><span lang-fa>مدل‌های دلخواه</span>
-              </span>
-              <div class="prov-optional-bar-actions">
-                <button type="button" id="titleGenPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('title', this)">
-                  <span class="dual-picker-chip-role"><span lang-en>Title Generator</span><span lang-fa>تایتل جنریتور</span></span>
-                  <span class="dual-picker-btn-txt" id="titleGenPickerTxt">Disable</span>
-                </button>
-                <button type="button" id="transcriptionPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('transcription', this)">
-                  <span class="dual-picker-chip-role"><span lang-en>Transcription</span><span lang-fa>تبدیل گفتار</span></span>
-                  <span class="dual-picker-btn-txt" id="transcriptionPickerTxt">Disable</span>
-                </button>
-                <button type="button" id="speechPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('speech', this)">
-                  <span class="dual-picker-chip-role"><span lang-en>Speech</span><span lang-fa>خواندن متن</span></span>
-                  <span class="dual-picker-btn-txt" id="speechPickerTxt">Disable</span>
-                </button>
+            <div class="prov-optional-bar" id="provOptionalBar">
+              <button type="button" class="prov-optional-bar-toggle" onclick="const b=document.getElementById('provOptionalBar');if(b)b.classList.toggle('open');" aria-expanded="false">
+                <span class="prov-optional-bar-label">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.8 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  <span lang-en>Optional Models</span><span lang-fa>مدل‌های دلخواه</span>
+                </span>
+                <svg class="prov-optional-bar-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="prov-optional-bar-body">
+                <div class="prov-optional-bar-body-inner">
+                  <div class="prov-optional-bar-actions">
+                    <button type="button" id="titleGenPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('title', this)">
+                      <span class="dual-picker-chip-role"><span lang-en>Title Generator</span><span lang-fa>تایتل جنریتور</span></span>
+                      <span class="dual-picker-btn-txt" id="titleGenPickerTxt">Disable</span>
+                    </button>
+                    <button type="button" id="transcriptionPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('transcription', this)">
+                      <span class="dual-picker-chip-role"><span lang-en>Transcription</span><span lang-fa>تبدیل گفتار</span></span>
+                      <span class="dual-picker-btn-txt" id="transcriptionPickerTxt">Disable</span>
+                    </button>
+                    <button type="button" id="speechPickerBtn" class="dual-picker-btn" onclick="openDualModelPicker('speech', this)">
+                      <span class="dual-picker-chip-role"><span lang-en>Speech</span><span lang-fa>خواندن متن</span></span>
+                      <span class="dual-picker-btn-txt" id="speechPickerTxt">Disable</span>
+                    </button>
+                  </div>
+                </div>
               </div>
               <select id="autoNamingModelSelect" class="auto-select" data-no-custom="1" onchange="onAutoNamingModelChange(this.value)" style="display:none;" aria-label="Auto name session model">
                 <option value="">Disable</option>
@@ -1093,6 +1100,7 @@ body[data-theme="light"],
                   <h4 style="font-size:0.86rem;font-weight:700;margin-bottom:0.25rem;display:flex;align-items:center;gap:0.45rem;">
                     <svg viewBox="0 0 24 24" style="width:16px;height:16px;stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                     <span><span lang-en>Decia Voice Assistant</span><span lang-fa>دستیار صوتی دشیا</span></span>
+                    <span class="voice-info-tip" data-tip-en='During live dictation, say "backspace" to delete the previous word. Hold Ctrl or press Esc while the voice widget is active to cancel recording.' title='During live dictation, say "backspace" to delete the previous word. Hold Ctrl or press Esc while the voice widget is active to cancel recording.' style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid var(--border);color:var(--text-dim);font-size:10px;font-weight:700;cursor:help;flex-shrink:0;opacity:0.85;">?</span>
                   </h4>
                   <p style="font-size:0.75rem;color:var(--text-dim);line-height:1.45;margin:0;">
                     <span lang-en>Background voice control via wake word or Push-to-Talk (max 1 min recording).</span>

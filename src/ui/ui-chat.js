@@ -486,8 +486,12 @@ function showDeciaContextMenu(items, x, y, opts){
 async function openSystemUrl(url){
   if(!url) return;
   let cleanUrl = String(url).trim();
-  if(!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')){
-    cleanUrl = 'https://' + cleanUrl;
+  if(!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://') && !cleanUrl.startsWith('file://')){
+    if(/^[a-zA-Z]:[\\/]/.test(cleanUrl)){
+      cleanUrl = 'file:///' + cleanUrl.replace(/\\/g, '/');
+    } else {
+      cleanUrl = 'https://' + cleanUrl;
+    }
   }
   try {
     const res = await fetch('/api/open_url', {
@@ -879,8 +883,12 @@ function createChatCmdElement(commandText, isCode = true){
 
 function createChatLinkElement(url, label){
   let targetUrl = String(url || '').trim();
-  if(!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')){
-    targetUrl = 'https://' + targetUrl;
+  if(!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://') && !targetUrl.startsWith('file://')){
+    if(/^[a-zA-Z]:[\\/]/.test(targetUrl)){
+      targetUrl = 'file:///' + targetUrl.replace(/\\/g, '/');
+    } else {
+      targetUrl = 'https://' + targetUrl;
+    }
   }
   const a = document.createElement('a');
   a.className = 'chat-link';
@@ -1393,8 +1401,19 @@ try{
   }
 }catch(e){}
 }
+function setComposeTextSilent(text){
+  if(text && text.length){
+    fillBidi(composeEl, text);
+    normalizeEditorLines();
+  } else {
+    composeEl.innerHTML = '';
+    if(typeof normalizeEditorLines === 'function') normalizeEditorLines();
+  }
+}
 composeEl.addEventListener('input',()=>{
   normalizeEditorLines();
+  if(typeof saveCurrentComposeDraft==='function') saveCurrentComposeDraft();
+  if(typeof refreshSessRowIndicators==='function') refreshSessRowIndicators();
   if(typeof handleSlashCmdInput==='function') handleSlashCmdInput();
 });
 composeEl.addEventListener('keyup',(e)=>{

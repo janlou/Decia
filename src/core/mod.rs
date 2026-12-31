@@ -4,12 +4,14 @@ pub mod browser_loop;
 pub mod subagent;
 pub mod state_card;
 pub mod batch;
+pub mod flow;
 pub use attachments::*;
 pub use naming::*;
 pub use browser_loop::*;
 pub use subagent::*;
 pub use state_card::*;
 pub use batch::run_batch_steps;
+pub use flow::run_flow_script;
 
 use std::fs;
 use axum::{response::Response, Json};
@@ -58,7 +60,13 @@ pub fn set_session_working(session_id: &str, working: bool) {
             s.remove(session_id);
         }
         let is_working = !s.is_empty();
-        if was_working != is_working { Some(is_working) } else { None }
+        // Always emit `false` when transitioning to idle OR on repeated clear calls so
+        // the OS taskbar marquee can never stay stuck after a race/cancel.
+        if was_working != is_working || (!working && !is_working) {
+            Some(is_working)
+        } else {
+            None
+        }
     };
     if let Some(is_working) = overall {
         crate::platform::trigger_working_state_callback(is_working);
@@ -912,11 +920,25 @@ async fn execute_single_native_tool(
         } else if exec_name == "advisor" {
             let q = args.first().map(String::as_str).unwrap_or("");
             run_advisor_consult(q, session_id, advisor_uses, &mut *emit).await
-        } else if exec_name == "decision" {
+        } else if exec_name == "ask" || exec_name == "decision" {
             let st = args.first().map(String::as_str).unwrap_or("");
             let instr = args.get(1).map(String::as_str).unwrap_or("");
             let crit = args.get(2).map(String::as_str).unwrap_or("");
             run_decision_consult(st, instr, crit).await
+        } else if exec_name == "run_flow" {
+            let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+            run_flow_script(
+                raw_json,
+                session_proj,
+                session_id,
+                ui_watch,
+                emit,
+                cancel,
+                notes,
+                run_allow,
+                run_noask,
+                &var_base,
+            ).await
         } else if exec_name == "batch" {
             let raw_json = args.first().map(String::as_str).unwrap_or("{}");
             run_batch_steps(
@@ -950,6 +972,24 @@ async fn execute_single_native_tool(
                 let data_url = parts[3].to_string();
                 out_str = format!("Loaded image '{}' ({} bytes) for visual inspection.", img_path, img_size);
                 collected_images.push(serde_json::json!({ "path": img_path, "url": data_url }));
+            }
+        }
+
+        if ok && exec_name == "read_file" {
+            let line_count = out_str.lines().count();
+            let had_range = args.get(1).map(|s| !s.trim().is_empty()).unwrap_or(false)
+                || args.get(2).map(|s| !s.trim().is_empty()).unwrap_or(false);
+            if !had_range && line_count > 300 {
+                let p_low = args.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                let is_code = [".rs", ".js", ".ts", ".tsx", ".jsx", ".py", ".go", ".java", ".c", ".cpp", ".h", ".cs", ".rb", ".php"]
+                    .iter()
+                    .any(|ext| p_low.ends_with(ext));
+                if is_code {
+                    out_str.push_str(&format!(
+                        "\n\n[Tip: large file ({} lines); next time prefer decia.outline(path) or read_file with start_line/end_line to save tokens.]",
+                        line_count
+                    ));
+                }
             }
         }
 
@@ -1006,6 +1046,32 @@ async fn execute_single_native_tool(
 
         if !ok {
             all_ok = false;
+            let err_head: String = out_str
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(120)
+                .collect();
+            let sig = format!("{}|{}", exec_name, err_head);
+            let prev_sig = notes.get("_stall_last_sig").and_then(|v| v.as_str()).unwrap_or("");
+            let rep_count = if prev_sig == sig {
+                notes.get("_stall_repeat_count").and_then(|v| v.as_u64()).unwrap_or(1) + 1
+            } else {
+                1
+            };
+            notes.insert("_stall_last_sig".to_string(), serde_json::json!(sig));
+            notes.insert("_stall_repeat_count".to_string(), serde_json::json!(rep_count));
+            if rep_count >= 2 {
+                out_str.push_str(&format!(
+                    "\n\n[Stall Guard: same tool error repeated {} times — change approach, tool, or arguments instead of retrying identically.]",
+                    rep_count
+                ));
+            }
+        } else {
+            notes.remove("_stall_last_sig");
+            notes.remove("_stall_repeat_count");
         }
         let mut msg_out = if is_terminal_like_tool(&exec_name) {
             collapse_terminal_noise(&out_str)
@@ -6407,11 +6473,25 @@ pub async fn run_agent_flow_once(
                     } else if exec_name == "advisor" {
                         let q = args.get(0).map(|s| s.as_str()).unwrap_or("");
                         run_advisor_consult(q, &session_id, &mut advisor_uses, &mut *emit).await
-                    } else if exec_name == "decision" {
+                    } else if exec_name == "ask" || exec_name == "decision" {
                         let st = args.get(0).map(|s| s.as_str()).unwrap_or("");
                         let instr = args.get(1).map(|s| s.as_str()).unwrap_or("");
                         let crit = args.get(2).map(|s| s.as_str()).unwrap_or("");
                         run_decision_consult(st, instr, crit).await
+                    } else if exec_name == "run_flow" {
+                        let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+                        run_flow_script(
+                            raw_json,
+                            &session_proj,
+                            &session_id,
+                            ui_watch,
+                            &mut *emit,
+                            &cancelled,
+                            &mut notes,
+                            &mut run_allow,
+                            &mut run_noask,
+                            &var_base,
+                        ).await
                     } else if exec_name == "batch" {
                         let raw_json = args.first().map(String::as_str).unwrap_or("{}");
                         run_batch_steps(
@@ -6466,11 +6546,25 @@ pub async fn run_agent_flow_once(
                 } else if exec_name == "advisor" {
                     let q = args.get(0).map(|s| s.as_str()).unwrap_or("");
                     run_advisor_consult(q, &session_id, &mut advisor_uses, &mut *emit).await
-                } else if exec_name == "decision" {
+                } else if exec_name == "ask" || exec_name == "decision" {
                     let st = args.get(0).map(|s| s.as_str()).unwrap_or("");
                     let instr = args.get(1).map(|s| s.as_str()).unwrap_or("");
                     let crit = args.get(2).map(|s| s.as_str()).unwrap_or("");
                     run_decision_consult(st, instr, crit).await
+                } else if exec_name == "run_flow" {
+                    let raw_json = args.first().map(String::as_str).unwrap_or("{}");
+                    run_flow_script(
+                        raw_json,
+                        &session_proj,
+                        &session_id,
+                        ui_watch,
+                        &mut *emit,
+                        &cancelled,
+                        &mut notes,
+                        &mut run_allow,
+                        &mut run_noask,
+                        &var_base,
+                    ).await
                 } else if exec_name == "batch" {
                     let raw_json = args.first().map(String::as_str).unwrap_or("{}");
                     run_batch_steps(

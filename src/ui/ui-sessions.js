@@ -805,10 +805,64 @@ function showNoMessagesNotice(){
   m.appendChild(n);
 }
 
+/* Per-session independent compose text drafts (browser state remains shared).
+   Uncreated/unsaved sessions (no SESS.id) are intentionally excluded. */
+const SESS_DRAFTS_KEY = 'decia_compose_drafts_v1';
+let SESS_COMPOSE_DRAFTS = {};
+try { SESS_COMPOSE_DRAFTS = JSON.parse(localStorage.getItem(SESS_DRAFTS_KEY) || '{}') || {}; } catch(e) { SESS_COMPOSE_DRAFTS = {}; }
+function persistComposeDrafts(){
+  try { localStorage.setItem(SESS_DRAFTS_KEY, JSON.stringify(SESS_COMPOSE_DRAFTS)); } catch(e){}
+}
+function hasComposeDraft(sid){
+  if(!sid) return false;
+  if(typeof SESS !== 'undefined' && SESS && SESS.id === sid){
+    return typeof composeValue === 'function' && composeValue().trim().length > 0;
+  }
+  return Boolean((SESS_COMPOSE_DRAFTS[sid] || '').trim());
+}
+function saveCurrentComposeDraft(){
+  const curSid = (typeof SESS !== 'undefined' && SESS && SESS.id) ? SESS.id : null;
+  if(!curSid || typeof composeValue !== 'function') return;
+  const txt = composeValue();
+  if(txt.trim()){
+    SESS_COMPOSE_DRAFTS[curSid] = txt;
+  } else {
+    delete SESS_COMPOSE_DRAFTS[curSid];
+  }
+  persistComposeDrafts();
+}
+function loadComposeDraftForSession(sid){
+  if(typeof setComposeTextSilent === 'function'){
+    setComposeTextSilent(sid ? (SESS_COMPOSE_DRAFTS[sid] || '') : '');
+  }
+}
+function clearComposeDraft(sid){
+  if(!sid) return;
+  if(SESS_COMPOSE_DRAFTS[sid] !== undefined){
+    delete SESS_COMPOSE_DRAFTS[sid];
+    persistComposeDrafts();
+  }
+}
+const SESS_WORK_SVG = '<svg class="sess-ico-work" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="5.5" opacity="0.22"/><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5"/></svg>';
+const SESS_DRAFT_SVG = '<svg class="sess-ico-draft" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+function refreshSessRowIndicators(){
+  document.querySelectorAll('#sessList .sess-row').forEach(r=>{
+    const sid = r.dataset && r.dataset.sessId;
+    if(!sid) return;
+    const isWorking = Boolean(typeof SESS_RUNS !== 'undefined' && SESS_RUNS[sid]);
+    const isDraft = hasComposeDraft(sid);
+    const wSlot = r.querySelector('.sess-slot-work');
+    const dSlot = r.querySelector('.sess-slot-draft');
+    if(wSlot) wSlot.classList.toggle('visible', isWorking);
+    if(dSlot) dSlot.classList.toggle('visible', isDraft);
+  });
+}
+
 /* open a stored session: fresh page (messages + rail reset), then replay */
 function openSession(id){
   if(typeof stopActiveSessionSync === 'function') stopActiveSessionSync();
   if(typeof switchRightTab === 'function') switchRightTab('compose');
+  saveCurrentComposeDraft();
   if(EDITING_QUEUED_MSG && EDITING_QUEUED_MSG.sid !== id){
     cancelEditingQueuedMsg();
   }
@@ -816,6 +870,7 @@ function openSession(id){
   window._sessLazyState = null;
   if(typeof CCTX_SEQ !== 'undefined') CCTX_SEQ++;
   SESS.id=id; SESS.userRenamed=false; SESS.llm_model=null; sessSave();
+  loadComposeDraftForSession(id);
   if (typeof loadSessionBookmarks === 'function') loadSessionBookmarks(id);
   window._openSessionSeq = (window._openSessionSeq || 0) + 1;
   const myOpenSeq = window._openSessionSeq;
@@ -1380,6 +1435,7 @@ function bindSessionLazyScroll(){
 /* "+ New" is only a reset — the thread registers itself lazily on first send */
 function newSession(){
   if(typeof stopActiveSessionSync === 'function') stopActiveSessionSync();
+  saveCurrentComposeDraft();
   window._sessLazyState = null;
   if(typeof CCTX_SEQ !== 'undefined') CCTX_SEQ++;
   SESS.id=null;
@@ -1389,6 +1445,7 @@ function newSession(){
   SESS.name=null;
   SESS.userRenamed=false;
   sessSave();
+  loadComposeDraftForSession(null);
   syncComposeProjBarVisibility();
   if(typeof syncActiveModelNameFromState === 'function') syncActiveModelNameFromState();
   USER_CHAT_SCROLLED_UP = false;
@@ -1698,6 +1755,18 @@ function sessRow(s,isArch,isPinned){
 
   const nm=document.createElement('div');nm.className='sname';nm.textContent=s.name||s.id;nm.title=s.name||s.id;
   row.appendChild(nm);
+  const statusCol=document.createElement('span');statusCol.className='sess-status-icons';
+  const wSlot=document.createElement('span');
+  wSlot.className='sess-ico-slot sess-slot-work'+(typeof SESS_RUNS!=='undefined'&&SESS_RUNS[s.id]?' visible':'');
+  wSlot.title=tUi('Working…');
+  wSlot.innerHTML=SESS_WORK_SVG;
+  const dSlot=document.createElement('span');
+  dSlot.className='sess-ico-slot sess-slot-draft'+(hasComposeDraft(s.id)?' visible':'');
+  dSlot.title=tUi('Draft saved');
+  dSlot.innerHTML=SESS_DRAFT_SVG;
+  statusCol.appendChild(wSlot);
+  statusCol.appendChild(dSlot);
+  row.appendChild(statusCol);
   const tag=document.createElement('span');
   tag.className=isArch?'sess-left':'stime';
   if(isArch){

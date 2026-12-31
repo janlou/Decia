@@ -31,7 +31,6 @@ use tokio::sync::broadcast;
 
 static UTTERANCE_GEN: AtomicU64 = AtomicU64::new(0);
 static UTTERANCE_CANCELLED: AtomicBool = AtomicBool::new(false);
-static HOTKEY_WATCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Returns true when ANY keyboard key outside `vks` (and its modifier aliases) is currently pressed.
 /// Mouse buttons (0x01..=0x07) are excluded so clicking while using PTT still works.
 fn is_any_other_key_down(vks: &[i32]) -> bool {
@@ -79,7 +78,8 @@ fn has_meaningful_speech(pcm: &[f32], noise_db: f32) -> bool {
     if pcm.len() < FRAME {
         return false;
     }
-    let frame_thr_db = (noise_db + 5.0).max(-48.0);
+    let eff_noise = noise_db.clamp(-65.0, -36.0);
+    let frame_thr_db = (eff_noise + 4.5).max(-49.0);
     let mut active_frames = 0usize;
     let mut sum_sq = 0.0f64;
     let mut n = 0usize;
@@ -97,18 +97,36 @@ fn has_meaningful_speech(pcm: &[f32], noise_db: f32) -> bool {
             active_frames += 1;
         }
     }
-    if n == 0 || active_frames < 4 {
+    if n == 0 || active_frames < 2 {
         return false;
     }
     let total_rms = (sum_sq / n as f64).sqrt() as f32;
     let total_db = 20.0 * (total_rms + 1e-9).log10();
-    total_db > (noise_db + 1.5).max(-52.0)
+    total_db > (eff_noise + 1.0).max(-53.0)
+}
+
+#[cfg(windows)]
+fn is_cancel_key_held(allow_ctrl: bool) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(v_key: i32) -> i16;
+    }
+    const VK_CONTROL: i32 = 0x11;
+    const VK_ESCAPE: i32 = 0x1B;
+    unsafe { (allow_ctrl && GetAsyncKeyState(VK_CONTROL) < 0) || GetAsyncKeyState(VK_ESCAPE) < 0 }
+}
+
+#[cfg(not(windows))]
+fn is_cancel_key_held(_allow_ctrl: bool) -> bool {
+    false
 }
 
 static PTT_CFG_DIRTY: AtomicBool = AtomicBool::new(false);
 static PTT_SUSPENDED: AtomicBool = AtomicBool::new(false);
 static PTT_REQUIRE_RELEASE: AtomicBool = AtomicBool::new(false);
 static VOICE_OVERLAY_BUSY: AtomicBool = AtomicBool::new(false);
+static VOICE_STREAM_IN_COMPOSE: AtomicBool = AtomicBool::new(false);
+static UTTERANCE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn set_voice_overlay_busy(busy: bool) {
     VOICE_OVERLAY_BUSY.store(busy, Ordering::SeqCst);
@@ -257,12 +275,15 @@ fn is_ptt_combo_down(_vks: &[i32]) -> bool {
     false
 }
 
-/// Spawns a lightweight global cancel-key listener active only while the voice widget is listening.
-/// Holding `Ctrl` or `Esc` ramps a symmetric timer up over 0.5s; releasing ramps it down at the same rate.
-fn start_cancel_hotkey_watcher(my_gen: u64, tx: broadcast::Sender<serde_json::Value>, is_ptt: bool) {
-    if HOTKEY_WATCH_ACTIVE.swap(true, Ordering::SeqCst) {
-        return;
-    }
+/// Spawns a lightweight global cancel-key listener active only while the voice widget is listening/processing.
+/// Holding `Ctrl` or `Esc` ramps a symmetric timer up over 0.35s; releasing ramps it down at the same rate.
+/// When Push-to-Talk uses Ctrl itself as part of its hotkey combo, only `Esc` cancels PTT so talking never self-cancels.
+fn start_cancel_hotkey_watcher(
+    my_gen: u64,
+    tx: broadcast::Sender<serde_json::Value>,
+    is_ptt: bool,
+    ptt_uses_ctrl: bool,
+) {
     #[cfg(windows)]
     std::thread::spawn(move || {
         #[link(name = "user32")]
@@ -276,13 +297,14 @@ fn start_cancel_hotkey_watcher(my_gen: u64, tx: broadcast::Sender<serde_json::Va
         const VK_LWIN: i32 = 0x5B;
         const VK_RWIN: i32 = 0x5C;
         const POLL_MS: u64 = 25;
-        const HOLD_THRESHOLD_MS: u64 = 500;
+        const HOLD_THRESHOLD_MS: u64 = 350;
 
         let mut held_ms: u64 = 0;
         let mut last_emitted_ms: u64 = 0;
-        // Wait up to ~35s max per utterance so this thread can never leak.
-        for _ in 0..1400 {
-            if UTTERANCE_CANCELLED.load(Ordering::Relaxed)
+        // Wait up to ~65s max per utterance so this thread can never leak.
+        for _ in 0..2600 {
+            if !UTTERANCE_ACTIVE.load(Ordering::Relaxed)
+                || UTTERANCE_CANCELLED.load(Ordering::Relaxed)
                 || UTTERANCE_GEN.load(Ordering::Relaxed) != my_gen
             {
                 break;
@@ -292,8 +314,12 @@ fn start_cancel_hotkey_watcher(my_gen: u64, tx: broadcast::Sender<serde_json::Va
             let alt = unsafe { GetAsyncKeyState(VK_MENU) } < 0;
             let shift = unsafe { GetAsyncKeyState(VK_SHIFT) } < 0;
             let win = unsafe { GetAsyncKeyState(VK_LWIN) } < 0 || unsafe { GetAsyncKeyState(VK_RWIN) } < 0;
-            // For PTT, the user may be holding Alt/Shift as their PTT key, so Ctrl alone must still cancel.
-            let ctrl_cancel = if is_ptt { ctrl } else { ctrl && !alt && !shift && !win };
+            // If PTT hotkey itself includes Ctrl, never let talking trigger cancel!
+            let ctrl_cancel = if is_ptt {
+                !ptt_uses_ctrl && ctrl
+            } else {
+                ctrl && !alt && !shift && !win
+            };
             if ctrl_cancel || esc {
                 held_ms = (held_ms + POLL_MS).min(HOLD_THRESHOLD_MS);
             } else if held_ms > 0 {
@@ -310,16 +336,20 @@ fn start_cancel_hotkey_watcher(my_gen: u64, tx: broadcast::Sender<serde_json::Va
                 }));
             }
             if held_ms >= HOLD_THRESHOLD_MS {
-                UTTERANCE_CANCELLED.store(true, Ordering::SeqCst);
-                UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst);
-                PTT_REQUIRE_RELEASE.store(true, Ordering::SeqCst);
-                let _ = tx.send(serde_json::json!({
-                    "ev": "voice_done",
-                    "accepted": false,
-                    "cancelled": true,
-                    "hotkey_cancelled": true,
-                    "ts": crate::sessions::now_ms()
-                }));
+                if UTTERANCE_GEN.load(Ordering::SeqCst) == my_gen
+                    && UTTERANCE_ACTIVE.swap(false, Ordering::SeqCst)
+                {
+                    UTTERANCE_CANCELLED.store(true, Ordering::SeqCst);
+                    UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst);
+                    PTT_REQUIRE_RELEASE.store(true, Ordering::SeqCst);
+                    let _ = tx.send(serde_json::json!({
+                        "ev": "voice_done",
+                        "accepted": false,
+                        "cancelled": true,
+                        "hotkey_cancelled": true,
+                        "ts": crate::sessions::now_ms()
+                    }));
+                }
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(POLL_MS));
@@ -331,12 +361,10 @@ fn start_cancel_hotkey_watcher(my_gen: u64, tx: broadcast::Sender<serde_json::Va
                 "ts": crate::sessions::now_ms()
             }));
         }
-        HOTKEY_WATCH_ACTIVE.store(false, Ordering::SeqCst);
     });
     #[cfg(not(windows))]
     {
-        let _ = (my_gen, tx, is_ptt);
-        HOTKEY_WATCH_ACTIVE.store(false, Ordering::SeqCst);
+        let _ = (my_gen, tx, is_ptt, ptt_uses_ctrl);
     }
 }
 
@@ -356,6 +384,7 @@ pub struct VoiceModelSpec {
     pub id: &'static str,
     pub lang: &'static str,
     pub whisper_lang: &'static str,
+    pub langs: &'static [&'static str],
     pub name: &'static str,
     pub desc: &'static str,
     pub filename: &'static str,
@@ -364,106 +393,94 @@ pub struct VoiceModelSpec {
     pub downloadable: bool,
 }
 
+const TINYASR_VAD_URL: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz";
+const TINYASR_VAD_FILENAME: &str = "silero_vad.onnx";
+
 pub fn voice_model_specs() -> Vec<VoiceModelSpec> {
     vec![
         VoiceModelSpec {
-            id: "voice-fa-base",
+            id: "tinyasr-fa",
             lang: "fa",
             whisper_lang: "fa",
-            name: "فارسی — Whisper Base Persian (q8_0)",
-            desc: "Fine-tuned Persian GGML model (armantee/whisper-base-persian-ggml)",
-            filename: "ggml-base-persian-q8_0.bin",
-            url: "https://huggingface.co/armantee/whisper-base-persian-ggml/resolve/main/ggml-base-persian-q8_0.bin",
-            approx_bytes: 85_800_000,
+            langs: &["FA", "EN"],
+            name: "TinyASR Persian",
+            desc: "",
+            filename: "fa.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/fa.tzf.gz",
+            approx_bytes: 35_815_690,
             downloadable: true,
         },
         VoiceModelSpec {
-            id: "voice-fa-medium",
-            lang: "fa",
-            whisper_lang: "fa",
-            name: "فارسی — Whisper Turbo v6 (q5_0) [Medium]",
-            desc: "Strong fine-tuned Persian GGML model (ferkapola/whisper-large-v3-turbo-persian-v6-ggml)",
-            filename: "ggml-persian-v3-turbo-v6-q5_0.bin",
-            url: "https://huggingface.co/ferkapola/whisper-large-v3-turbo-persian-v6-ggml/resolve/main/ggml-persian-v3-turbo-v6-q5_0.bin",
-            approx_bytes: 574_041_195,
-            downloadable: true,
-        },
-        VoiceModelSpec {
-            id: "voice-fa-stronger",
-            lang: "fa",
-            whisper_lang: "fa",
-            name: "فارسی — Whisper Turbo v6 (q8_0) [Stronger]",
-            desc: "Highest-precision quantized Persian GGML model (ferkapola/whisper-large-v3-turbo-persian-v6-ggml)",
-            filename: "ggml-persian-v3-turbo-v6-q8_0.bin",
-            url: "https://huggingface.co/ferkapola/whisper-large-v3-turbo-persian-v6-ggml/resolve/main/ggml-persian-v3-turbo-v6-q8_0.bin",
-            approx_bytes: 874_188_075,
-            downloadable: true,
-        },
-        VoiceModelSpec {
-            id: "voice-en-small",
+            id: "tinyasr-en-fa",
             lang: "en",
-            whisper_lang: "en",
-            name: "English — Whisper Small.en (q5_1)",
-            desc: "High-accuracy compact English GGML model (ggerganov/whisper.cpp)",
-            filename: "ggml-small.en-q5_1.bin",
-            url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin",
-            approx_bytes: 190_000_000,
+            whisper_lang: "en,fa",
+            langs: &["EN", "FA"],
+            name: "TinyASR EN-FA",
+            desc: "",
+            filename: "en-fa.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-fa.tzf.gz",
+            approx_bytes: 30_111_631,
             downloadable: true,
         },
         VoiceModelSpec {
-            id: "voice-zh-lite",
+            id: "tinyasr-en-es-it-pt",
+            lang: "en",
+            whisper_lang: "en,es,it,pt",
+            langs: &["EN", "ES", "IT", "PT"],
+            name: "TinyASR EN-ES-IT-PT",
+            desc: "",
+            filename: "en-es-it-pt.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-es-it-pt.tzf.gz",
+            approx_bytes: 32_201_841,
+            downloadable: true,
+        },
+        VoiceModelSpec {
+            id: "tinyasr-en-ru-uk",
+            lang: "en",
+            whisper_lang: "en,ru,uk",
+            langs: &["EN", "RU", "UK"],
+            name: "TinyASR EN-RU-UK",
+            desc: "",
+            filename: "en-ru-uk.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz",
+            approx_bytes: 33_400_935,
+            downloadable: true,
+        },
+        VoiceModelSpec {
+            id: "tinyasr-en-km",
+            lang: "en",
+            whisper_lang: "en,km",
+            langs: &["EN", "KM"],
+            name: "TinyASR EN-KM",
+            desc: "",
+            filename: "en-km.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-km.tzf.gz",
+            approx_bytes: 30_127_841,
+            downloadable: true,
+        },
+        VoiceModelSpec {
+            id: "tinyasr-zh",
             lang: "zh",
             whisper_lang: "zh",
-            name: "中文 — Compact STT (Soon)",
-            desc: "Coming soon",
-            filename: "",
-            url: "",
-            approx_bytes: 0,
-            downloadable: false,
+            langs: &["ZH"],
+            name: "TinyASR Chinese",
+            desc: "",
+            filename: "zh.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/zh.tzf.gz",
+            approx_bytes: 37_248_428,
+            downloadable: true,
         },
         VoiceModelSpec {
-            id: "voice-es-lite",
-            lang: "es",
-            whisper_lang: "es",
-            name: "Español — Compact STT (Soon)",
-            desc: "Coming soon",
-            filename: "",
-            url: "",
-            approx_bytes: 0,
-            downloadable: false,
-        },
-        VoiceModelSpec {
-            id: "voice-de-lite",
-            lang: "de",
-            whisper_lang: "de",
-            name: "Deutsch — Compact STT (Soon)",
-            desc: "Coming soon",
-            filename: "",
-            url: "",
-            approx_bytes: 0,
-            downloadable: false,
-        },
-        VoiceModelSpec {
-            id: "voice-fr-lite",
+            id: "tinyasr-fr-de",
             lang: "fr",
-            whisper_lang: "fr",
-            name: "Français — Compact STT (Soon)",
-            desc: "Coming soon",
-            filename: "",
-            url: "",
-            approx_bytes: 0,
-            downloadable: false,
-        },
-        VoiceModelSpec {
-            id: "voice-ru-lite",
-            lang: "ru",
-            whisper_lang: "ru",
-            name: "Русский — Compact STT (Soon)",
-            desc: "Coming soon",
-            filename: "",
-            url: "",
-            approx_bytes: 0,
-            downloadable: false,
+            whisper_lang: "fr,de",
+            langs: &["FR", "DE"],
+            name: "TinyASR FR-DE",
+            desc: "",
+            filename: "fr-de.tzf",
+            url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/fr-de.tzf.gz",
+            approx_bytes: 32_274_593,
+            downloadable: true,
         },
     ]
 }
@@ -485,12 +502,20 @@ fn part_path_for(spec: &VoiceModelSpec) -> PathBuf {
     voice_models_dir().join(format!("{}.part", spec.filename))
 }
 
+fn vad_path() -> PathBuf {
+    voice_models_dir().join(TINYASR_VAD_FILENAME)
+}
+
+fn is_vad_installed() -> bool {
+    fs::metadata(vad_path()).map(|m| m.len() > 100_000).unwrap_or(false)
+}
+
 fn is_installed(spec: &VoiceModelSpec) -> bool {
     if !spec.downloadable || spec.filename.is_empty() {
         return false;
     }
     let p = model_path_for(spec);
-    fs::metadata(&p).map(|m| m.len() > 1_000_000).unwrap_or(false)
+    fs::metadata(&p).map(|m| m.len() > 1_000_000).unwrap_or(false) && is_vad_installed()
 }
 
 fn local_bytes(spec: &VoiceModelSpec) -> u64 {
@@ -514,6 +539,7 @@ fn part_bytes(spec: &VoiceModelSpec) -> u64 {
 pub struct VoiceModelOption {
     pub id: String,
     pub lang: String,
+    pub langs: Vec<String>,
     pub name: String,
     pub desc: String,
     pub size_mb: String,
@@ -958,6 +984,35 @@ fn phonetic_skeleton(s: &str) -> String {
             'ن' => raw.push('n'),
             'و' => raw.push('v'),
             'ی' => raw.push('y'),
+            // Cyrillic (Russian) -> Latin phonetic skeleton
+            'а' | 'о' | 'у' | 'ы' | 'э' | 'и' | 'е' => if raw.is_empty() { raw.push('a'); },
+            'б' => raw.push('b'),
+            'в' => raw.push('v'),
+            'г' => raw.push('g'),
+            'д' => raw.push('d'),
+            'ж' => raw.push_str("zh"),
+            'з' => raw.push('z'),
+            'й' | 'я' | 'ю' | 'ё' => raw.push('y'),
+            'к' => raw.push('k'),
+            'л' => raw.push('l'),
+            'м' => raw.push('m'),
+            'н' => raw.push('n'),
+            'п' => raw.push('p'),
+            'р' => raw.push('r'),
+            'с' => raw.push('s'),
+            'т' => raw.push('t'),
+            'ф' => raw.push('f'),
+            'х' => raw.push_str("kh"),
+            'ц' => raw.push_str("ts"),
+            'ч' => raw.push_str("ch"),
+            'ш' | 'щ' => raw.push_str("sh"),
+            'ъ' | 'ь' => {}
+            // Common accented Latin -> ASCII phonetic base
+            'á' | 'à' | 'â' | 'ä' | 'ã' => if raw.is_empty() { raw.push('a'); },
+            'é' | 'è' | 'ê' | 'ë' | 'í' | 'ì' | 'î' | 'ï' | 'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ú' | 'ù' | 'û' | 'ü' => {}
+            'ñ' => raw.push('n'),
+            'ç' => raw.push('s'),
+            'ß' => raw.push('s'),
             // English -> skeleton (drop interior vowels, normalize c/q/w)
             'a' => if raw.is_empty() { raw.push('a'); },
             'e' | 'i' | 'o' | 'u' => {}
@@ -1465,10 +1520,68 @@ async fn verify_voice_compose_not_accidental(text: &str, target_session_id: Opti
 /// Classifies the STT transcript locally using the embedded `intent_model.bin` (AICL v1).
 /// For `SwitchSession` and `SendToSession`, uses the Decision engine solely for session-name
 /// resolution when available, falling back to local fuzzy/phonetic matching on unavailability or error.
+fn is_instant_command_intent(pred: &intent::IntentPrediction) -> bool {
+    !pred.fallback_triggered
+        && pred.raw_confidence >= 0.85
+        && !matches!(
+            pred.intent,
+            intent::Intent::ComposeCurrent
+                | intent::Intent::SendToSession
+                | intent::Intent::SwitchSession
+        )
+}
+
+/// Lightweight cache of active `(session_id -> normalized_name, raw_name)` synchronized
+/// against the live session index on every lookup so renames/deletes immediately invalidate old names.
+fn sync_and_match_session_cache(
+    query: &str,
+    sessions: &[crate::sessions::SessionMeta],
+) -> Option<(String, String)> {
+    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut map = cache.lock().ok()?;
+
+    // Prune deleted/archived sessions and overwrite renamed sessions immediately.
+    let live_ids: std::collections::HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+    map.retain(|id, _| live_ids.contains(id.as_str()));
+    for s in sessions {
+        let norm = normalize_for_match(&s.name);
+        match map.get(&s.id) {
+            Some((old_norm, _)) if old_norm == &norm => {}
+            _ => {
+                map.insert(s.id.clone(), (norm, s.name.clone()));
+            }
+        }
+    }
+
+    let nq = normalize_for_match(query);
+    if nq.chars().count() < 2 {
+        return None;
+    }
+    let sq = phonetic_skeleton(&nq);
+    // Exact normalized match wins immediately (<1ms, offline, zero Decision Engine call).
+    for (id, (ns, raw_name)) in map.iter() {
+        if !ns.is_empty() && nq == *ns {
+            return Some((id.clone(), raw_name.clone()));
+        }
+    }
+    // Strong phonetic skeleton match (e.g. Persian/Russian/Latin equivalent of the exact name).
+    if sq.len() >= 3 {
+        for (id, (ns, raw_name)) in map.iter() {
+            let ss = phonetic_skeleton(ns);
+            if ss.len() >= 3 && ss == sq {
+                return Some((id.clone(), raw_name.clone()));
+            }
+        }
+    }
+    None
+}
+
 async fn classify_voice_intent(
     lang: &str,
     transcript: &str,
     _debug_tx: &broadcast::Sender<serde_json::Value>,
+    precomputed: Option<(String, intent::IntentPrediction)>,
 ) -> VoiceRouteOutcome {
     let raw_clean = transcript.trim();
     if raw_clean.is_empty() {
@@ -1481,7 +1594,10 @@ async fn classify_voice_intent(
         .collect();
     sessions.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
 
-    let (chosen_text, pred) = predict_best_voice_candidate(lang, raw_clean);
+    let (chosen_text, pred) = match precomputed {
+        Some(cached) => cached,
+        None => predict_best_voice_candidate(lang, raw_clean),
+    };
     let clean = chosen_text.as_str();
 
     let raw_is_session = matches!(
@@ -1506,9 +1622,18 @@ async fn classify_voice_intent(
             .as_ref()
             .map_or(true, |s| slot_name_plausible(&s.name));
         if slot_allows_llm {
-            if let Ok(Some((sid, sname))) =
+            // Fast offline path: check synchronized session-name cache (invalidated on any rename/delete) first.
+            let cache_hit = pred
+                .session_name
+                .as_ref()
+                .and_then(|slot| sync_and_match_session_cache(&slot.name, &sessions))
+                .or_else(|| sync_and_match_session_cache(clean, &sessions));
+            let resolved = if let Some(hit) = cache_hit {
+                Ok(Some(hit))
+            } else {
                 resolve_session_with_decision_engine(clean, &sessions).await
-            {
+            };
+            if let Ok(Some((sid, sname))) = resolved {
                 return match target_intent {
                     intent::Intent::SwitchSession => VoiceRouteOutcome::SwitchSession {
                         target_session_id: sid,
@@ -1891,6 +2016,17 @@ pub fn start_listening() {
             let mut capturing_ptt = false;
             let mut cap_samples: Vec<f32> = Vec::new();
             let mut cap_blocks: usize = 0;
+            let mut live_stream: Option<stt::LiveStreamHandle> = None;
+            let mut live_chunk_buf: Vec<f32> = Vec::new();
+            let live_has_text = std::sync::Arc::new(AtomicBool::new(false));
+            let live_extend_silence_until_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let live_intent_cache: std::sync::Arc<
+                std::sync::Mutex<Option<(String, String, intent::IntentPrediction)>>,
+            > = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let last_switch_probe_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let switch_probe_busy = std::sync::Arc::new(AtomicBool::new(false));
+            let switch_probe_hit: std::sync::Arc<std::sync::Mutex<Option<(String, u64)>>> =
+                std::sync::Arc::new(std::sync::Mutex::new(None));
             let mut speech_started = false;
             let mut silence_blocks: usize = 0;
             let mut noise_db: f32 = -52.0;
@@ -1902,8 +2038,8 @@ pub fn start_listening() {
             let mut ptt_release_since: Option<std::time::Instant> = None;
             let mut ptt_last_trigger_at: Option<std::time::Instant> = None;
             const PTT_HOLD_DELAY: std::time::Duration = std::time::Duration::from_millis(280);
-            const PTT_RELEASE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(220);
-            const PTT_RETRIGGER_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(1200);
+            const PTT_RELEASE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(80);
+            const PTT_RETRIGGER_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(600);
             // Detect silent OS audio stalls (no callback & no error event) when multiple apps share/renegotiate the mic.
             let mut last_audio_at = std::time::Instant::now();
 
@@ -1922,6 +2058,15 @@ pub fn start_listening() {
                     capturing_ptt = false;
                     cap_samples.clear();
                     cap_blocks = 0;
+                    if let Some(ls) = live_stream.take() {
+                        ls.cancel();
+                    }
+                    live_chunk_buf.clear();
+                    live_has_text.store(false, Ordering::SeqCst);
+                    live_extend_silence_until_ms.store(0, Ordering::SeqCst);
+                    if let Ok(mut ic) = live_intent_cache.lock() {
+                        *ic = None;
+                    }
                     speech_started = false;
                     silence_blocks = 0;
                     std::thread::sleep(std::time::Duration::from_millis(600));
@@ -1943,7 +2088,8 @@ pub fn start_listening() {
                         last_audio_at = std::time::Instant::now();
                         let db = block_rms_db(&block);
                         if !capturing {
-                            noise_db = noise_db * 0.96 + db * 0.04;
+                            let clamped_db = db.min(-34.0);
+                            noise_db = (noise_db * 0.96 + clamped_db * 0.04).clamp(-65.0, -36.0);
                             let mut trigger = false;
                             let mut trigger_ptt = false;
                             if act_mode == "ptt" {
@@ -2000,12 +2146,80 @@ pub fn start_listening() {
                                         }));
                                     }
                                     UTTERANCE_CANCELLED.store(false, Ordering::SeqCst);
+                                    VOICE_STREAM_IN_COMPOSE.store(false, Ordering::SeqCst);
+                                    UTTERANCE_ACTIVE.store(true, Ordering::SeqCst);
                                     let watch_gen = UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-                                    start_cancel_hotkey_watcher(watch_gen, tx.clone(), trigger_ptt);
+                                    let ptt_uses_ctrl = trigger_ptt
+                                        && ptt_vks.iter().any(|&vk| vk == 0x11 || vk == 0xA2 || vk == 0xA3);
+                                    start_cancel_hotkey_watcher(watch_gen, tx.clone(), trigger_ptt, ptt_uses_ctrl);
                                     capturing = true;
                                     capturing_ptt = trigger_ptt;
                                     cap_samples.clear();
                                     cap_blocks = 0;
+                                    if let Some(ls) = live_stream.take() {
+                                        ls.cancel();
+                                    }
+                                    live_chunk_buf.clear();
+                                    live_has_text.store(false, Ordering::SeqCst);
+                                    live_extend_silence_until_ms.store(0, Ordering::SeqCst);
+                                    if let Ok(mut ic) = live_intent_cache.lock() {
+                                        *ic = None;
+                                    }
+                                    last_switch_probe_ms.store(0, Ordering::SeqCst);
+                                    if let Ok(mut hit) = switch_probe_hit.lock() {
+                                        *hit = None;
+                                    }
+                                    // Start incremental TinyASR streaming session immediately for local models.
+                                    let mid_live = s
+                                        .voice_assistant_model_id
+                                        .clone()
+                                        .unwrap_or_else(|| "tinyasr-fa".to_string());
+                                    if mid_live != audio_models::ONLINE_VOICE_MODEL_ID {
+                                        if let Some(spec_live) = find_spec(&mid_live) {
+                                            let mpath_live = model_path_for(&spec_live);
+                                            let wlang_live = spec_live.whisper_lang.to_string();
+                                            let wlang_intent = wlang_live.clone();
+                                            let tx_live = tx.clone();
+                                            let gen_live = watch_gen;
+                                            let has_txt_flag = live_has_text.clone();
+                                            let extend_until = live_extend_silence_until_ms.clone();
+                                            let intent_cache_ref = live_intent_cache.clone();
+                                            live_stream = Some(stt::LiveStreamHandle::start(
+                                                mpath_live,
+                                                wlang_live,
+                                                move |partial, bs_triggered| {
+                                                    if UTTERANCE_CANCELLED.load(Ordering::Relaxed)
+                                                        || UTTERANCE_GEN.load(Ordering::Relaxed) != gen_live
+                                                    {
+                                                        return;
+                                                    }
+                                                    if bs_triggered {
+                                                        // Give the user 1.5s extra breathing room after a voice-backspace deletion.
+                                                        extend_until.store(
+                                                            crate::sessions::now_ms() + 1500,
+                                                            Ordering::SeqCst,
+                                                        );
+                                                    }
+                                                    let p_trim = partial.trim();
+                                                    if !p_trim.is_empty() {
+                                                        has_txt_flag.store(true, Ordering::SeqCst);
+                                                        // Streaming local intent classification (<1ms): overwrite previous decision on every text change.
+                                                        let (chosen, pred) = predict_best_voice_candidate(&wlang_intent, p_trim);
+                                                        if let Ok(mut ic) = intent_cache_ref.lock() {
+                                                            *ic = Some((p_trim.to_string(), chosen, pred));
+                                                        }
+                                                    } else if let Ok(mut ic) = intent_cache_ref.lock() {
+                                                        *ic = None;
+                                                    }
+                                                    let _ = tx_live.send(serde_json::json!({
+                                                        "ev": "voice_stream_partial",
+                                                        "text": partial,
+                                                        "ts": crate::sessions::now_ms()
+                                                    }));
+                                                },
+                                            ));
+                                        }
+                                    }
                                     speech_started = trigger_ptt;
                                     silence_blocks = 0;
                                 }
@@ -2018,6 +2232,15 @@ pub fn start_listening() {
                                 capturing = false;
                                 capturing_ptt = false;
                                 cap_samples.clear();
+                                if let Some(ls) = live_stream.take() {
+                                    ls.cancel();
+                                }
+                                live_chunk_buf.clear();
+                                live_has_text.store(false, Ordering::SeqCst);
+                                live_extend_silence_until_ms.store(0, Ordering::SeqCst);
+                                if let Ok(mut ic) = live_intent_cache.lock() {
+                                    *ic = None;
+                                }
                                 smooth_lvl = 0.0;
                                 continue;
                             }
@@ -2027,20 +2250,45 @@ pub fn start_listening() {
                             if capturing_ptt || cap_blocks > 6 {
                                 cap_samples.extend_from_slice(&block);
                                 let rel_db = db - noise_db;
-                                let raw_lvl = ((rel_db - 4.0) / 26.0).clamp(0.0, 1.0);
-                                smooth_lvl = smooth_lvl * 0.55 + raw_lvl * 0.45;
-                                let _ = tx.send(serde_json::json!({
-                                    "ev": "voice_level",
-                                    "level": smooth_lvl,
-                                    "ts": crate::sessions::now_ms()
-                                }));
+                                let raw_lvl = ((rel_db - 2.0) / 18.0).clamp(0.0, 1.0);
+                                smooth_lvl = smooth_lvl * 0.50 + raw_lvl * 0.50;
                                 if !capturing_ptt {
-                                    let is_speech = db > (noise_db + 6.0).max(-50.0);
+                                    if live_has_text.load(Ordering::Relaxed) {
+                                        speech_started = true;
+                                    }
+                                    let eff_noise = noise_db.clamp(-65.0, -36.0);
+                                    let is_speech = db > (eff_noise + 5.0).max(-52.0);
                                     if is_speech {
                                         speech_started = true;
                                         silence_blocks = 0;
                                     } else if speech_started {
                                         silence_blocks += 1;
+                                    }
+                                }
+                                // Remaining time budget (1.0 -> 0.0) purely for visual equalizer feedback:
+                                // full while speaking / holding PTT, smoothly drops to 0.0 as silence timeout approaches.
+                                let in_bs_grace_vis = crate::sessions::now_ms()
+                                    < live_extend_silence_until_ms.load(Ordering::Relaxed);
+                                let time_budget: f32 = if capturing_ptt {
+                                    (1.0 - (cap_blocks as f32 / 1500.0)).clamp(0.0, 1.0)
+                                } else if in_bs_grace_vis {
+                                    1.0
+                                } else if !speech_started {
+                                    (1.0 - (cap_blocks as f32 / 62.0)).clamp(0.0, 1.0)
+                                } else {
+                                    (1.0 - (silence_blocks as f32 / 55.0)).clamp(0.0, 1.0)
+                                };
+                                let _ = tx.send(serde_json::json!({
+                                    "ev": "voice_level",
+                                    "level": smooth_lvl,
+                                    "budget": time_budget,
+                                    "ts": crate::sessions::now_ms()
+                                }));
+                                // Push incremental 120ms PCM chunks directly to the live TinyASR session (real-time, zero re-decode).
+                                if let Some(ref ls) = live_stream {
+                                    live_chunk_buf.extend_from_slice(&block);
+                                    if live_chunk_buf.len() >= 1920 {
+                                        ls.push(std::mem::take(&mut live_chunk_buf));
                                     }
                                 }
                             }
@@ -2049,18 +2297,162 @@ pub fn start_listening() {
                             // - PTT: release of hotkey, or 60s max
                             // - Wake: 1.6s silence after speech (40 blocks), 5s wait with no speech (125 blocks), or 60s max
                             let hit_max_len = cap_blocks >= 1500;
+                            let mut instant_cmd_shortcut = false;
                             let should_stop = if capturing_ptt {
                                 if !is_ptt_combo_down(&ptt_vks) {
                                     let rel = *ptt_release_since.get_or_insert_with(std::time::Instant::now);
-                                    rel.elapsed() >= PTT_RELEASE_DEBOUNCE || hit_max_len
+                                    let stop_now = rel.elapsed() >= PTT_RELEASE_DEBOUNCE || hit_max_len;
+                                    if stop_now && !hit_max_len {
+                                        // On PTT release, if the streaming intent classifier already has a confident
+                                        // non-compose command, execute immediately without waiting for `tinyasr::Session::finish()`.
+                                        let has_instant_cmd = live_intent_cache
+                                            .lock()
+                                            .ok()
+                                            .and_then(|g| g.as_ref().map(|(_, _, p)| is_instant_command_intent(p)))
+                                            .unwrap_or(false);
+                                        if has_instant_cmd {
+                                            instant_cmd_shortcut = true;
+                                        }
+                                    }
+                                    stop_now
                                 } else {
                                     ptt_release_since = None;
                                     hit_max_len
                                 }
                             } else {
-                                let timed_out_no_speech = !speech_started && cap_blocks >= 125;
-                                let finished_speech = speech_started && silence_blocks >= 40;
-                                timed_out_no_speech || finished_speech || hit_max_len
+                                let cur_gen = UTTERANCE_GEN.load(Ordering::SeqCst);
+                                // 1. If a speculative SwitchSession probe (cache or background Decision Engine) matched, switch immediately!
+                                let ready_switch_sid = switch_probe_hit
+                                    .lock()
+                                    .ok()
+                                    .and_then(|mut g| {
+                                        if let Some((ref sid, g_id)) = *g {
+                                            if g_id == cur_gen {
+                                                let out = sid.clone();
+                                                *g = None;
+                                                return Some(out);
+                                            }
+                                            *g = None;
+                                        }
+                                        None
+                                    });
+                                if let Some(target_sid) = ready_switch_sid {
+                                    capturing = false;
+                                    capturing_ptt = false;
+                                    smooth_lvl = 0.0;
+                                    cap_samples.clear();
+                                    live_chunk_buf.clear();
+                                    if let Some(ls) = live_stream.take() {
+                                        ls.cancel();
+                                    }
+                                    live_has_text.store(false, Ordering::SeqCst);
+                                    live_extend_silence_until_ms.store(0, Ordering::SeqCst);
+                                    last_switch_probe_ms.store(0, Ordering::SeqCst);
+                                    if let Ok(mut ic) = live_intent_cache.lock() {
+                                        *ic = None;
+                                    }
+                                    UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                    UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst);
+                                    let _ = tx.send(serde_json::json!({
+                                        "ev": "voice_done",
+                                        "accepted": true,
+                                        "ts": crate::sessions::now_ms()
+                                    }));
+                                    let _ = tx.send(serde_json::json!({
+                                        "ev": "voice_action",
+                                        "action": "switch_session",
+                                        "target_session_id": target_sid,
+                                        "ts": crate::sessions::now_ms()
+                                    }));
+                                    continue;
+                                }
+                                let in_bs_grace = crate::sessions::now_ms()
+                                    < live_extend_silence_until_ms.load(Ordering::Relaxed);
+                                if in_bs_grace {
+                                    silence_blocks = 0;
+                                }
+                                let timed_out_no_speech = !speech_started && !in_bs_grace && cap_blocks >= 62;
+                                let finished_speech = speech_started && !in_bs_grace && silence_blocks >= 55;
+                                // 2. Speculative non-blocking SwitchSession probe on pause (silence_blocks >= 12):
+                                //    Checks local cache first; otherwise asks Decision Engine at most once every 2s.
+                                //    Never freezes the widget and never Discards on a miss!
+                                if speech_started && !in_bs_grace && silence_blocks >= 12 && !finished_speech {
+                                    let switch_candidate = live_intent_cache
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| {
+                                            let (raw, chosen, pred) = g.as_ref()?;
+                                            if !pred.fallback_triggered
+                                                && pred.raw_confidence >= 0.85
+                                                && pred.intent == intent::Intent::SwitchSession
+                                            {
+                                                let slot_name = pred.session_name.as_ref().map(|s| s.name.clone());
+                                                Some((raw.clone(), chosen.clone(), slot_name))
+                                            } else {
+                                                None
+                                            }
+                                        });
+                                    if let Some((_raw_t, chosen_t, slot_name_opt)) = switch_candidate {
+                                        let mut sessions: Vec<_> = crate::sessions::sessions_read_index()
+                                            .into_iter()
+                                            .filter(|s| !s.archived)
+                                            .collect();
+                                        sessions.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+                                        let cache_hit = slot_name_opt
+                                            .as_deref()
+                                            .and_then(|sn| sync_and_match_session_cache(sn, &sessions))
+                                            .or_else(|| sync_and_match_session_cache(&chosen_t, &sessions));
+                                        if let Some((sid, _)) = cache_hit {
+                                            if let Ok(mut g) = switch_probe_hit.lock() {
+                                                *g = Some((sid, cur_gen));
+                                            }
+                                        } else {
+                                            let now = crate::sessions::now_ms();
+                                            let last = last_switch_probe_ms.load(Ordering::Relaxed);
+                                            if now.saturating_sub(last) >= 2000
+                                                && !switch_probe_busy.swap(true, Ordering::SeqCst)
+                                            {
+                                                last_switch_probe_ms.store(now, Ordering::SeqCst);
+                                                if let Some(ref h) = rt_handle {
+                                                    let busy_ref = switch_probe_busy.clone();
+                                                    let hit_ref = switch_probe_hit.clone();
+                                                    let probe_gen = cur_gen;
+                                                    let probe_txt = chosen_t.clone();
+                                                    h.spawn(async move {
+                                                        let res = resolve_session_with_decision_engine(&probe_txt, &sessions).await;
+                                                        busy_ref.store(false, Ordering::SeqCst);
+                                                        if UTTERANCE_CANCELLED.load(Ordering::Relaxed)
+                                                            || !UTTERANCE_ACTIVE.load(Ordering::Relaxed)
+                                                            || UTTERANCE_GEN.load(Ordering::Relaxed) != probe_gen
+                                                        {
+                                                            return;
+                                                        }
+                                                        if let Ok(Some((sid, _))) = res {
+                                                            if let Ok(mut g) = hit_ref.lock() {
+                                                                *g = Some((sid, probe_gen));
+                                                            }
+                                                        }
+                                                    });
+                                                } else {
+                                                    switch_probe_busy.store(false, Ordering::SeqCst);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                // 3. Instant execution for deterministic local non-compose commands (NewSession, StopWorking, OpenTab*, OpenSettings*).
+                                let instant_ready = speech_started
+                                    && !in_bs_grace
+                                    && silence_blocks >= 12
+                                    && live_intent_cache
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| g.as_ref().map(|(_, _, p)| is_instant_command_intent(p)))
+                                        .unwrap_or(false);
+                                if instant_ready {
+                                    instant_cmd_shortcut = true;
+                                }
+                                timed_out_no_speech || finished_speech || instant_ready || hit_max_len
                             };
                             if should_stop {
                                 let was_ptt = capturing_ptt;
@@ -2073,14 +2465,34 @@ pub fn start_listening() {
                                 }
                                 smooth_lvl = 0.0;
                                 let pcm = std::mem::take(&mut cap_samples);
+                                let mut finished_live = live_stream.take();
+                                if let Some(ref ls) = finished_live {
+                                    if !live_chunk_buf.is_empty() {
+                                        ls.push(std::mem::take(&mut live_chunk_buf));
+                                    }
+                                } else {
+                                    live_chunk_buf.clear();
+                                }
+                                let saw_live_text = live_has_text.swap(false, Ordering::SeqCst);
+                                last_switch_probe_ms.store(0, Ordering::SeqCst);
+                                if let Ok(mut hit) = switch_probe_hit.lock() {
+                                    *hit = None;
+                                }
                                 if UTTERANCE_CANCELLED.load(Ordering::SeqCst) {
+                                    if let Some(ls) = finished_live.take() {
+                                        ls.cancel();
+                                    }
                                     continue;
                                 }
                                 if hit_max_len {
+                                    if let Some(ls) = finished_live.take() {
+                                        ls.cancel();
+                                    }
                                     if was_ptt {
                                         PTT_REQUIRE_RELEASE.store(true, Ordering::SeqCst);
                                     }
                                     UTTERANCE_CANCELLED.store(true, Ordering::SeqCst);
+                                    UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
                                     UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst);
                                     let _ = tx.send(serde_json::json!({
                                         "ev": "voice_done",
@@ -2091,18 +2503,21 @@ pub fn start_listening() {
                                     }));
                                     continue;
                                 }
-                                let min_samples = if was_ptt { 16000 } else { 4800 };
-                                let qualified = (was_ptt || speech_started)
+                                let min_samples = 4800; // 0.3s min for both Wake and PTT so short commands are never dropped.
+                                let qualified = (was_ptt || speech_started || saw_live_text)
                                     && pcm.len() >= min_samples
-                                    && has_meaningful_speech(&pcm, noise_db);
+                                    && (saw_live_text || has_meaningful_speech(&pcm, noise_db));
                                 if qualified {
                                     let tx_out = tx.clone();
                                     let handle = rt_handle.clone();
                                     let my_gen = UTTERANCE_GEN.load(Ordering::SeqCst);
+                                    let allow_ctrl_cancel = !(was_ptt
+                                        && ptt_vks.iter().any(|&vk| vk == 0x11 || vk == 0xA2 || vk == 0xA3));
+                                    let cached_intent_for_task = live_intent_cache.clone();
                                     let settings_snap = crate::storage::read_settings();
                                     let mid = settings_snap
                                         .voice_assistant_model_id
-                                        .unwrap_or_else(|| "voice-fa-base".to_string());
+                                        .unwrap_or_else(|| "tinyasr-fa".to_string());
                                     let is_online = mid == audio_models::ONLINE_VOICE_MODEL_ID;
                                     let wlang_owned: String = if is_online {
                                         settings_snap.lang.clone().unwrap_or_else(|| "fa".to_string())
@@ -2118,11 +2533,13 @@ pub fn start_listening() {
                                                 // so the voice overlay widget can never stay frozen in listening/processing state.
                                                 struct VoiceDoneGuard {
                                                     tx: broadcast::Sender<serde_json::Value>,
+                                                    my_gen: u64,
                                                     sent: bool,
                                                 }
                                                 impl Drop for VoiceDoneGuard {
                                                     fn drop(&mut self) {
-                                                        if !self.sent {
+                                                        if !self.sent && UTTERANCE_GEN.load(Ordering::SeqCst) == self.my_gen {
+                                                            UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
                                                             let _ = self.tx.send(serde_json::json!({
                                                                 "ev": "voice_done",
                                                                 "accepted": false,
@@ -2134,6 +2551,7 @@ pub fn start_listening() {
                                                 }
                                                 let mut done_guard = VoiceDoneGuard {
                                                     tx: tx_out.clone(),
+                                                    my_gen,
                                                     sent: false,
                                                 };
                                                 if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
@@ -2141,16 +2559,43 @@ pub fn start_listening() {
                                                 {
                                                     return;
                                                 }
-                                                let _ = tx_out.send(serde_json::json!({
-                                                    "ev": "voice_transcribing",
-                                                    "ts": crate::sessions::now_ms()
-                                                }));
-                                                let wlang: &str = if wlang_owned == "en" { "en" } else { "fa" };
-                                                let stt_res = if is_online {
+                                                let wlang = wlang_owned.clone();
+                                                // Fast path: when triggered early by a confident streaming non-compose command,
+                                                // skip `tinyasr::Session::finish()` entirely (zero finalization delay!) and cancel the worker.
+                                                let instant_cached_text = if instant_cmd_shortcut {
+                                                    cached_intent_for_task
+                                                        .lock()
+                                                        .ok()
+                                                        .and_then(|g| g.as_ref().map(|(raw, _, p)| (raw.clone(), is_instant_command_intent(p))))
+                                                        .and_then(|(raw, ok)| if ok { Some(raw) } else { None })
+                                                } else {
+                                                    None
+                                                };
+                                                // Finish live streaming completely BEFORE switching to processing phase,
+                                                // so partial typing/backspace deletion never overlaps with processing!
+                                                let stt_res = if let Some(fast_text) = instant_cached_text {
+                                                    if let Some(ls) = finished_live.take() {
+                                                        ls.cancel();
+                                                    }
+                                                    Ok(Ok(fast_text))
+                                                } else if is_online {
+                                                    if let Some(ls) = finished_live.take() {
+                                                        ls.cancel();
+                                                    }
+                                                    let _ = tx_out.send(serde_json::json!({
+                                                        "ev": "voice_transcribing",
+                                                        "ts": crate::sessions::now_ms()
+                                                    }));
                                                     Ok(audio_models::transcribe_online_pcm16k(&pcm).await)
+                                                } else if let Some(ls) = finished_live.take() {
+                                                    tokio::task::spawn_blocking(move || ls.finish()).await
                                                 } else if let Some(mpath) = mpath_opt {
+                                                    let _ = tx_out.send(serde_json::json!({
+                                                        "ev": "voice_transcribing",
+                                                        "ts": crate::sessions::now_ms()
+                                                    }));
                                                     tokio::task::spawn_blocking(move || {
-                                                        stt::transcribe_pcm16k(&mpath, wlang, &pcm)
+                                                        stt::transcribe_pcm16k(&mpath, &wlang, &pcm)
                                                     })
                                                     .await
                                                 } else {
@@ -2164,7 +2609,49 @@ pub fn start_listening() {
                                                 if let Ok(Ok(text)) = stt_res {
                                                     let clean = text.trim().to_string();
                                                     if !clean.is_empty() {
-                                                        let outcome = classify_voice_intent(wlang, &clean, &tx_out).await;
+                                                        let _ = tx_out.send(serde_json::json!({
+                                                            "ev": "voice_stream_partial",
+                                                            "text": clean,
+                                                            "final": true,
+                                                            "ts": crate::sessions::now_ms()
+                                                        }));
+                                                        // Now that all streaming & backspace updates are complete, enter processing mode.
+                                                        let _ = tx_out.send(serde_json::json!({
+                                                            "ev": "voice_transcribing",
+                                                            "ts": crate::sessions::now_ms()
+                                                        }));
+                                                        // No artificial 1.5s delay — only wait if the user is actively holding Ctrl/Esc right now.
+                                                        while is_cancel_key_held(allow_ctrl_cancel) {
+                                                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                                            if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                            {
+                                                                return;
+                                                            }
+                                                        }
+                                                        if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                            || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                        {
+                                                            return;
+                                                        }
+                                                        let precomputed_intent = cached_intent_for_task
+                                                            .lock()
+                                                            .ok()
+                                                            .and_then(|mut g| g.take())
+                                                            .and_then(|(raw, chosen, pred)| {
+                                                                if raw == clean {
+                                                                    Some((chosen, pred))
+                                                                } else {
+                                                                    None
+                                                                }
+                                                            });
+                                                        let outcome = classify_voice_intent(
+                                                            &wlang_owned,
+                                                            &clean,
+                                                            &tx_out,
+                                                            precomputed_intent,
+                                                        )
+                                                        .await;
                                                         if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
                                                             || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
                                                         {
@@ -2173,6 +2660,7 @@ pub fn start_listening() {
                                                         match outcome {
                                                             VoiceRouteOutcome::Discard => {
                                                                 done_guard.sent = true;
+                                                                UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
                                                                 let _ = tx_out.send(serde_json::json!({
                                                                     "ev": "voice_done",
                                                                     "accepted": false,
@@ -2184,9 +2672,12 @@ pub fn start_listening() {
                                                                     Some(sid) => crate::dap::is_session_dap_active(sid),
                                                                     None => crate::dap::is_any_session_dap_active(),
                                                                 };
-                                                                // Push-to-Talk is explicitly user-initiated, so never run the accidental-trigger gate.
+                                                                // Push-to-Talk is explicitly user-initiated, and Path 1 (Compose draft) never auto-sends,
+                                                                // so never run the Decision/LLM accidental-trigger gate for either.
                                                                 let (allowed, gate_src) = if was_ptt {
                                                                     (true, "ptt_bypass")
+                                                                } else if VOICE_STREAM_IN_COMPOSE.load(Ordering::Relaxed) {
+                                                                    (true, "compose_draft_bypass")
                                                                 } else if dap_active {
                                                                     (true, "dap_tip_bypass")
                                                                 } else {
@@ -2223,6 +2714,12 @@ pub fn start_listening() {
                                                                         }
                                                                     }
                                                                     done_guard.sent = true;
+                                                                    UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                                                    if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                        || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                                    {
+                                                                        return;
+                                                                    }
                                                                     let _ = tx_out.send(serde_json::json!({
                                                                         "ev": "voice_done",
                                                                         "accepted": true,
@@ -2241,6 +2738,12 @@ pub fn start_listening() {
                                                             }
                                                             VoiceRouteOutcome::SwitchSession { target_session_id } => {
                                                                 done_guard.sent = true;
+                                                                UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                                                if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                    || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                                {
+                                                                    return;
+                                                                }
                                                                 let _ = tx_out.send(serde_json::json!({
                                                                     "ev": "voice_done",
                                                                     "accepted": true,
@@ -2255,6 +2758,12 @@ pub fn start_listening() {
                                                             }
                                                             VoiceRouteOutcome::NewSession => {
                                                                 done_guard.sent = true;
+                                                                UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                                                if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                    || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                                {
+                                                                    return;
+                                                                }
                                                                 let _ = tx_out.send(serde_json::json!({
                                                                     "ev": "voice_done",
                                                                     "accepted": true,
@@ -2268,6 +2777,12 @@ pub fn start_listening() {
                                                             }
                                                             VoiceRouteOutcome::StopWorking => {
                                                                 done_guard.sent = true;
+                                                                UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                                                if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                    || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                                {
+                                                                    return;
+                                                                }
                                                                 let _ = tx_out.send(serde_json::json!({
                                                                     "ev": "voice_done",
                                                                     "accepted": true,
@@ -2281,6 +2796,12 @@ pub fn start_listening() {
                                                             }
                                                             VoiceRouteOutcome::OpenTab { tab } => {
                                                                 done_guard.sent = true;
+                                                                UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+                                                                if UTTERANCE_CANCELLED.load(Ordering::SeqCst)
+                                                                    || UTTERANCE_GEN.load(Ordering::SeqCst) != my_gen
+                                                                {
+                                                                    return;
+                                                                }
                                                                 let _ = tx_out.send(serde_json::json!({
                                                                     "ev": "voice_done",
                                                                     "accepted": true,
@@ -2305,6 +2826,9 @@ pub fn start_listening() {
                                                 }));
                                             });
                                         } else {
+                                            if let Some(ls) = finished_live.take() {
+                                                ls.cancel();
+                                            }
                                             let _ = tx.send(serde_json::json!({
                                                 "ev": "voice_done",
                                                 "accepted": false,
@@ -2312,6 +2836,9 @@ pub fn start_listening() {
                                             }));
                                         }
                                     } else {
+                                        if let Some(ls) = finished_live.take() {
+                                            ls.cancel();
+                                        }
                                         let _ = tx.send(serde_json::json!({
                                             "ev": "voice_done",
                                             "accepted": false,
@@ -2319,6 +2846,10 @@ pub fn start_listening() {
                                         }));
                                     }
                                 } else {
+                                    if let Some(ls) = finished_live.take() {
+                                        ls.cancel();
+                                    }
+                                    UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
                                     let _ = tx.send(serde_json::json!({
                                         "ev": "voice_done",
                                         "accepted": false,
@@ -2364,12 +2895,73 @@ pub fn start_listening() {
                                             "ts": crate::sessions::now_ms()
                                         }));
                                         UTTERANCE_CANCELLED.store(false, Ordering::SeqCst);
+                                        VOICE_STREAM_IN_COMPOSE.store(false, Ordering::SeqCst);
+                                        UTTERANCE_ACTIVE.store(true, Ordering::SeqCst);
                                         let watch_gen = UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-                                        start_cancel_hotkey_watcher(watch_gen, tx.clone(), true);
+                                        let ptt_uses_ctrl = ptt_vks.iter().any(|&vk| vk == 0x11 || vk == 0xA2 || vk == 0xA3);
+                                        start_cancel_hotkey_watcher(watch_gen, tx.clone(), true, ptt_uses_ctrl);
                                         capturing = true;
                                         capturing_ptt = true;
                                         cap_samples.clear();
                                         cap_blocks = 0;
+                                        if let Some(ls) = live_stream.take() {
+                                            ls.cancel();
+                                        }
+                                        live_chunk_buf.clear();
+                                        live_has_text.store(false, Ordering::SeqCst);
+                                        live_extend_silence_until_ms.store(0, Ordering::SeqCst);
+                                        if let Ok(mut ic) = live_intent_cache.lock() {
+                                            *ic = None;
+                                        }
+                                        // Start incremental TinyASR streaming session in the PTT timeout fallback path too!
+                                        let mid_live = s
+                                            .voice_assistant_model_id
+                                            .clone()
+                                            .unwrap_or_else(|| "tinyasr-fa".to_string());
+                                        if mid_live != audio_models::ONLINE_VOICE_MODEL_ID {
+                                            if let Some(spec_live) = find_spec(&mid_live) {
+                                                let mpath_live = model_path_for(&spec_live);
+                                                let wlang_live = spec_live.whisper_lang.to_string();
+                                                let wlang_intent = wlang_live.clone();
+                                                let tx_live = tx.clone();
+                                                let gen_live = watch_gen;
+                                                let has_txt_flag = live_has_text.clone();
+                                                let extend_until = live_extend_silence_until_ms.clone();
+                                                let intent_cache_ref = live_intent_cache.clone();
+                                                live_stream = Some(stt::LiveStreamHandle::start(
+                                                    mpath_live,
+                                                    wlang_live,
+                                                    move |partial, bs_triggered| {
+                                                        if UTTERANCE_CANCELLED.load(Ordering::Relaxed)
+                                                            || UTTERANCE_GEN.load(Ordering::Relaxed) != gen_live
+                                                        {
+                                                            return;
+                                                        }
+                                                        if bs_triggered {
+                                                            extend_until.store(
+                                                                crate::sessions::now_ms() + 1500,
+                                                                Ordering::SeqCst,
+                                                            );
+                                                        }
+                                                        let p_trim = partial.trim();
+                                                        if !p_trim.is_empty() {
+                                                            has_txt_flag.store(true, Ordering::SeqCst);
+                                                            let (chosen, pred) = predict_best_voice_candidate(&wlang_intent, p_trim);
+                                                            if let Ok(mut ic) = intent_cache_ref.lock() {
+                                                                *ic = Some((p_trim.to_string(), chosen, pred));
+                                                            }
+                                                        } else if let Ok(mut ic) = intent_cache_ref.lock() {
+                                                            *ic = None;
+                                                        }
+                                                        let _ = tx_live.send(serde_json::json!({
+                                                            "ev": "voice_stream_partial",
+                                                            "text": partial,
+                                                            "ts": crate::sessions::now_ms()
+                                                        }));
+                                                    },
+                                                ));
+                                            }
+                                        }
                                         speech_started = true;
                                         silence_blocks = 0;
                                     }
@@ -2417,7 +3009,7 @@ pub fn start_listening() {
 }
 
 fn is_voice_model_ready(s: &crate::storage::Settings) -> bool {
-    let mid = s.voice_assistant_model_id.as_deref().unwrap_or("voice-fa-base");
+    let mid = s.voice_assistant_model_id.as_deref().unwrap_or("tinyasr-fa");
     if mid == audio_models::ONLINE_VOICE_MODEL_ID {
         s.is_transcription_model_active()
     } else {
@@ -2432,9 +3024,25 @@ pub fn stop_listening() {
     }
 }
 
+fn warmup_local_stt_if_enabled(s: &crate::storage::Settings) {
+    if !s.is_voice_assistant_enabled() {
+        return;
+    }
+    let mid = s.voice_assistant_model_id.as_deref().unwrap_or("tinyasr-fa");
+    if mid == audio_models::ONLINE_VOICE_MODEL_ID {
+        return;
+    }
+    if let Some(spec) = find_spec(mid) {
+        if is_installed(&spec) {
+            stt::warmup_model_bg(model_path_for(&spec));
+        }
+    }
+}
+
 pub fn sync_with_settings(s: &crate::storage::Settings) {
     if s.is_voice_assistant_enabled() {
         start_listening();
+        warmup_local_stt_if_enabled(s);
     } else {
         stop_listening();
     }
@@ -2442,7 +3050,7 @@ pub fn sync_with_settings(s: &crate::storage::Settings) {
 
 pub fn current_status(s: &crate::storage::Settings) -> VoiceStatusPayload {
     let enabled = s.is_voice_assistant_enabled();
-    let default_id = if s.lang.as_deref() == Some("en") { "voice-en-small" } else { "voice-fa-base" };
+    let default_id = if s.lang.as_deref() == Some("en") { "tinyasr-en-fa" } else { "tinyasr-fa" };
     let online_available = s.is_transcription_model_active();
     let online_label = s.parsed_transcription_model().map(|(pid, m)| {
         let pname = crate::storage::provider_list(s)
@@ -2522,6 +3130,7 @@ pub fn current_status(s: &crate::storage::Settings) -> VoiceStatusPayload {
             VoiceModelOption {
                 id: sp.id.to_string(),
                 lang: sp.lang.to_string(),
+                langs: sp.langs.iter().map(|s| s.to_string()).collect(),
                 name: sp.name.to_string(),
                 desc: sp.desc.to_string(),
                 size_mb,
@@ -2714,12 +3323,41 @@ fn spawn_download_task(model_id: String) {
 
         let _ = file.flush();
         drop(file);
-        if let Err(e) = fs::rename(&part_p, &final_p) {
-            let mut rt = dl_runtime().lock().unwrap();
-            rt.downloading = false;
-            rt.error = Some(format!("Finalize error: {e}"));
-            return;
+        // Decompress .tzf.gz stream into final .tzf file for tinyasr.
+        let decomp_res = (|| -> Result<u64, String> {
+            let gz_file = fs::File::open(&part_p).map_err(|e| format!("open gz: {e}"))?;
+            let mut decoder = flate2::read::GzDecoder::new(gz_file);
+            let mut out_file = fs::File::create(&final_p).map_err(|e| format!("create model: {e}"))?;
+            let n = std::io::copy(&mut decoder, &mut out_file).map_err(|e| format!("decompress: {e}"))?;
+            let _ = out_file.flush();
+            let _ = fs::remove_file(&part_p);
+            Ok(n)
+        })();
+        let final_size = match decomp_res {
+            Ok(n) => n,
+            Err(e) => {
+                let mut rt = dl_runtime().lock().unwrap();
+                rt.downloading = false;
+                rt.error = Some(format!("Finalize error: {e}"));
+                return;
+            }
+        };
+        // Ensure Silero VAD (silero_vad.onnx) is present for tinyasr.
+        if !is_vad_installed() {
+            match client.get(TINYASR_VAD_URL).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    if let Ok(gz_bytes) = resp.bytes().await {
+                        let mut decoder = flate2::read::GzDecoder::new(&gz_bytes[..]);
+                        if let Ok(mut vf) = fs::File::create(vad_path()) {
+                            let _ = std::io::copy(&mut decoder, &mut vf);
+                            let _ = vf.flush();
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
+        cur_bytes = final_size;
 
         let mut s = crate::storage::read_settings();
         s.voice_assistant_model_id = Some(spec.id.to_string());
@@ -2891,8 +3529,20 @@ pub fn subscribe_events() -> broadcast::Receiver<serde_json::Value> {
     manager().lock().unwrap().tx.subscribe()
 }
 
+#[derive(serde::Deserialize)]
+pub struct VoiceStreamTargetReq {
+    pub in_compose: bool,
+}
+
+pub async fn set_voice_stream_target(Json(req): Json<VoiceStreamTargetReq>) -> Json<serde_json::Value> {
+    VOICE_STREAM_IN_COMPOSE.store(req.in_compose, Ordering::SeqCst);
+    Json(serde_json::json!({ "ok": true, "in_compose": req.in_compose }))
+}
+
 pub async fn cancel_voice_utterance() -> Json<serde_json::Value> {
     UTTERANCE_CANCELLED.store(true, Ordering::SeqCst);
+    UTTERANCE_ACTIVE.store(false, Ordering::SeqCst);
+    VOICE_STREAM_IN_COMPOSE.store(false, Ordering::SeqCst);
     UTTERANCE_GEN.fetch_add(1, Ordering::SeqCst);
     PTT_REQUIRE_RELEASE.store(true, Ordering::SeqCst);
     if let Ok(guard) = manager().lock() {

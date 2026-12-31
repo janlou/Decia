@@ -40,8 +40,8 @@
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    padding-top: 2px;
-    gap: 2px;
+    padding-top: 0;
+    gap: 1px;
   }
   .stage {
     width: 96px;
@@ -50,6 +50,7 @@
     align-items: center;
     justify-content: center;
     position: relative;
+    flex-shrink: 0;
   }
   .eq-canvas {
     position: absolute;
@@ -143,6 +144,29 @@
     opacity: 1;
     transform: scale(1);
   }
+  .live-transcript {
+    display: none;
+    max-width: 248px;
+    min-width: 120px;
+    max-height: 40px;
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: var(--cap-bg);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--cap-border));
+    color: var(--cap-text);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.38;
+    text-align: center;
+    overflow: hidden;
+    word-break: break-word;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .live-transcript.show {
+    display: block;
+  }
   .caption {
     max-width: 248px;
     padding: 4px 10px;
@@ -202,6 +226,7 @@
       </svg>
     </div>
   </div>
+  <div class="live-transcript" id="liveTranscript" dir="auto"></div>
   <div class="caption" id="cap">You called Decia — speak your command</div>
   <div class="hotkey-hint" id="hotkeyHint">Hold Ctrl / Esc</div>
 </div>
@@ -255,7 +280,22 @@ const TEXTS = {
 
 let appLang = 'en';
 const capEl = document.getElementById('cap');
+const liveTranscriptEl = document.getElementById('liveTranscript');
 const hotkeyHintEl = document.getElementById('hotkeyHint');
+function setLiveTranscript(text) {
+  if (!liveTranscriptEl) return;
+  const clean = String(text || '').trim();
+  if (!clean) {
+    liveTranscriptEl.textContent = '';
+    liveTranscriptEl.classList.remove('show');
+    if (capEl) capEl.style.display = '';
+    return;
+  }
+  liveTranscriptEl.textContent = clean;
+  liveTranscriptEl.classList.add('show');
+  liveTranscriptEl.scrollTop = liveTranscriptEl.scrollHeight;
+  if (capEl) capEl.style.display = 'none';
+}
 function updateCancelHint() {
   if (!hotkeyHintEl) return;
   const dict = TEXTS[appLang] || TEXTS.en;
@@ -304,11 +344,16 @@ const canvas = document.getElementById('eq');
 const ctx = canvas.getContext('2d');
 let targetLevel = 0.12;
 let curLevel = 0;
+let targetBudget = 1.0;
+let curBudget = 1.0;
 let targetCancelP = 0;
 let curCancelP = 0;
 let mode = 'idle'; // 'idle' | 'listening' | 'loading' | 'done' | 'rejected'
 let phase = 0;
 let rafActive = false;
+const EQ_BARS = 24;
+const barTarget = Array.from({ length: EQ_BARS }, () => 0.35 + Math.random() * 0.65);
+const barCur = barTarget.slice();
 
 function applyCancelVisual(p) {
   if (!cancelFillEl || !coreEl) return;
@@ -321,7 +366,7 @@ function applyCancelVisual(p) {
   } else {
     cancelFillEl.style.transform = `scale(${clamped.toFixed(4)})`;
     cancelFillEl.style.opacity = `${(0.22 + clamped * 0.78).toFixed(3)}`;
-    if (mode === 'listening') {
+    if (mode === 'listening' || mode === 'loading') {
       coreEl.style.borderColor = `rgba(239, 68, 68, ${(0.35 + clamped * 0.6).toFixed(3)})`;
       coreEl.style.boxShadow = `0 6px 20px rgba(0,0,0,0.35), 0 0 ${(14 + clamped * 14).toFixed(1)}px rgba(239, 68, 68, ${(0.18 + clamped * 0.45).toFixed(3)})`;
     }
@@ -338,35 +383,44 @@ function draw() {
   phase += 0.12;
   const dest = (mode === 'listening') ? targetLevel : 0;
   curLevel += (dest - curLevel) * 0.28;
+  const budgetDest = (mode === 'listening') ? targetBudget : 0;
+  curBudget += (budgetDest - curBudget) * 0.25;
+  const bVis = Math.max(0, Math.min(1, curBudget));
 
-  const cancelDest = (mode === 'listening') ? targetCancelP : 0;
+  const cancelDest = (mode === 'listening' || mode === 'loading') ? targetCancelP : 0;
   curCancelP += (cancelDest - curCancelP) * 0.48;
   if (Math.abs(cancelDest - curCancelP) < 0.002) curCancelP = cancelDest;
   applyCancelVisual(curCancelP);
 
   ctx.clearRect(0, 0, 96, 96);
   if (mode === 'listening' || curLevel > 0.015) {
-    const cx = 48, cy = 48, baseR = 30;
-    const bars = 24;
-    const boosted = Math.pow(Math.max(0, Math.min(1, curLevel)), 0.68);
+    const cx = 48, cy = 48, baseR = 29;
+    const bars = EQ_BARS;
+    const boosted = Math.pow(Math.max(0, Math.min(1, curLevel)), 0.62) * bVis;
 
     ctx.beginPath();
-    ctx.arc(cx, cy, baseR + 2 + boosted * 10, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(accentC1, 0.18 + boosted * 0.36);
+    ctx.arc(cx, cy, baseR + 2 + boosted * 11, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(accentC1, (0.14 + boosted * 0.40) * Math.max(0.15, bVis));
     ctx.lineWidth = 2;
     ctx.stroke();
 
     for (let i = 0; i < bars; i++) {
+      if (Math.random() < 0.22) {
+        barTarget[i] = 0.15 + Math.random() * 0.85;
+      }
+      barCur[i] += (barTarget[i] - barCur[i]) * 0.32;
       const ang = (i / bars) * Math.PI * 2 - Math.PI / 2;
-      const wave = 0.5 + 0.5 * Math.sin(phase * 1.5 + i * 0.85);
-      const barLen = 3.5 + boosted * 14.5 * wave;
+      const harmonic = 0.5 + 0.5 * Math.sin(phase * 2.1 + i * 1.73) * Math.cos(phase * 0.95 + i * 2.41);
+      const energy = (0.18 + 0.82 * barCur[i]) * (0.28 + 0.72 * harmonic);
+      const amp = 0.30 + 0.70 * Math.pow(Math.max(0, Math.min(1, curLevel)), 0.58);
+      const barLen = bVis * (2.0 + 16.5 * amp * energy);
       const x1 = cx + Math.cos(ang) * baseR;
       const y1 = cy + Math.sin(ang) * baseR;
       const x2 = cx + Math.cos(ang) * (baseR + barLen);
       const y2 = cy + Math.sin(ang) * (baseR + barLen);
       const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-      grad.addColorStop(0, hexToRgba(accentC1, 0.78 + boosted * 0.22));
-      grad.addColorStop(1, hexToRgba(accentC2, 0.88 + boosted * 0.12));
+      grad.addColorStop(0, hexToRgba(accentC1, (0.72 + boosted * 0.28) * Math.max(0.15, bVis)));
+      grad.addColorStop(1, hexToRgba(accentC2, (0.82 + boosted * 0.18) * Math.max(0.15, bVis)));
       ctx.strokeStyle = grad;
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
@@ -376,7 +430,7 @@ function draw() {
       ctx.stroke();
     }
   }
-  if (mode === 'listening' || curLevel > 0.015 || curCancelP > 0.002) {
+  if (mode === 'listening' || curLevel > 0.015 || curCancelP > 0.002 || (mode === 'loading' && targetCancelP > 0.002)) {
     requestAnimationFrame(draw);
   } else {
     rafActive = false;
@@ -392,20 +446,30 @@ function connect() {
       if (d.ev === 'wake_detected') {
         mode = 'listening';
         targetLevel = 0.16;
+        targetBudget = 1.0;
+        curBudget = 1.0;
         targetCancelP = 0;
         curCancelP = 0;
         applyCancelVisual(0);
         stage.className = 'stage';
         if (hotkeyHintEl) hotkeyHintEl.classList.remove('hidden');
+        setLiveTranscript('');
         setCaption('listen');
         syncSettings();
         startDraw();
+      } else if (d.ev === 'voice_stream_partial') {
+        if (typeof d.text === 'string' && d.text.trim()) {
+          setLiveTranscript(d.text);
+        }
       } else if (d.ev === 'voice_cancel_progress') {
         targetCancelP = Math.max(0, Math.min(1, Number(d.progress) || 0));
         startDraw();
       } else if (d.ev === 'voice_level') {
         if (mode === 'listening') {
           targetLevel = Math.max(0.08, Math.min(1, Number(d.level) || 0));
+          if (typeof d.budget === 'number' && !Number.isNaN(d.budget)) {
+            targetBudget = Math.max(0, Math.min(1, d.budget));
+          }
           startDraw();
         }
       } else if (d.ev === 'voice_transcribing') {
@@ -417,7 +481,9 @@ function connect() {
         setCaption('transcribing');
       } else if (d.ev === 'voice_done') {
         targetCancelP = 0;
+        targetBudget = 0;
         if (hotkeyHintEl) hotkeyHintEl.classList.add('hidden');
+        setLiveTranscript('');
         if (d.accepted) {
           mode = 'done';
           targetLevel = 0;

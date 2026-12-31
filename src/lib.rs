@@ -213,6 +213,7 @@ pub fn create_router() -> Router {
         .route("/api/voice/activation", post(kws::set_voice_activation))
         .route("/api/voice/ptt_suspend", post(kws::set_voice_ptt_suspended))
         .route("/api/voice/cancel", post(kws::cancel_voice_utterance))
+        .route("/api/voice/stream_target", post(kws::set_voice_stream_target))
         .route("/api/voice/events", get(kws::voice_events_sse))
         .route("/api/audio_models/status", get(kws::audio_models::audio_models_status_handler))
         .route("/api/audio_models/list", post(kws::audio_models::audio_models_list_handler))

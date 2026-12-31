@@ -1787,6 +1787,52 @@ pub fn apply_transparent_overlay_style(_hwnd: isize) {}
 
 #[cfg(windows)]
 #[allow(non_snake_case)]
+pub fn show_overlay_no_activate(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    extern "system" {
+        fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
+        fn SetWindowPos(
+            hWnd: isize,
+            hWndInsertAfter: isize,
+            X: i32,
+            Y: i32,
+            cx: i32,
+            cy: i32,
+            uFlags: u32,
+        ) -> i32;
+    }
+    unsafe {
+        // SW_SHOWNOACTIVATE = 4; HWND_TOPMOST = -1; SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_SHOWWINDOW
+        let _ = ShowWindow(hwnd, 4);
+        let _ = SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_overlay_no_activate(_hwnd: isize) {}
+
+#[cfg(windows)]
+#[allow(non_snake_case)]
+pub fn hide_overlay(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    extern "system" {
+        fn ShowWindow(hWnd: isize, nCmdShow: i32) -> i32;
+    }
+    unsafe {
+        // SW_HIDE = 0
+        let _ = ShowWindow(hwnd, 0);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide_overlay(_hwnd: isize) {}
+
+#[cfg(windows)]
+#[allow(non_snake_case)]
 pub fn set_native_window_theme(theme: &str) {
     let saved_hwnd = APP_HWND.load(std::sync::atomic::Ordering::Relaxed);
     if saved_hwnd != 0 {

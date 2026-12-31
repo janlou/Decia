@@ -511,8 +511,10 @@ fn parse_browser_action_line(raw: &str) -> Option<BrowserActionDecision> {
             };
             let mut url = rest.trim().trim_matches(|c: char| c == '"' || c == '\'' || c == '`' || c == '<' || c == '>').trim().to_string();
             if !url.is_empty() {
-                if !url.starts_with("http://") && !url.starts_with("https://") {
-                    if url.contains('.') && !url.contains(' ') {
+                if !url.starts_with("http://") && !url.starts_with("https://") && !url.starts_with("file://") {
+                    if url.len() >= 3 && url.as_bytes()[0].is_ascii_alphabetic() && url.as_bytes()[1] == b':' {
+                        url = format!("file:///{}", url.replace('\\', "/"));
+                    } else if url.contains('.') && !url.contains(' ') {
                         url = format!("https://{}", url);
                     } else {
                         let enc = crate::tools::url_percent_encode(&url);

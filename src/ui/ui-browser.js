@@ -315,7 +315,7 @@ function _isChildBrowserObscured() {
   if (!area || area.style.display === 'none' || document.hidden) return true;
   if (document.body.classList.contains('compose-collapsed')) return true;
   if (document.body.classList.contains('resizing') || window._browserDrawerResizing) return true;
-  if (document.querySelector('.modal-overlay.open, #sessMenu.open, .sess-mini, .proj-pop.open')) return true;
+  if (document.querySelector('.modal-overlay.open, .image-lightbox-overlay.open, .diff-modal-overlay.open, .pv-overlay.open, .skill-modal-overlay.open, .terminal-modal-overlay.open, #sessMenu.open, .sess-mini, .proj-pop.open')) return true;
   const ctx = document.querySelector('.decia-ctx-menu');
   if (ctx && ctx.style.display !== 'none' && ctx.offsetParent !== null) return true;
   const pnCtx = document.querySelector('.pn-ctx-menu');
@@ -671,8 +671,12 @@ function renderBrowserLogs(logs) {
 async function browserNavigate(url) {
   if (!url || !url.trim()) return;
   let target = url.trim();
-  if (!target.startsWith('http://') && !target.startsWith('https://')) {
-    target = 'https://' + target;
+  if (!target.startsWith('http://') && !target.startsWith('https://') && !target.startsWith('file://')) {
+    if (/^[a-zA-Z]:[\\/]/.test(target)) {
+      target = 'file:///' + target.replace(/\\/g, '/');
+    } else {
+      target = 'https://' + target;
+    }
   }
   const statusDot = document.getElementById('browserStatusDot');
   const statusText = document.getElementById('browserStatusText');
@@ -1389,6 +1393,23 @@ let _voiceLastState = null;
 let _selectedVoiceModelId = null;
 let _voiceEventSource = null;
 let _voicePollTimer = null;
+let _voiceStreamInCompose = false;
+let _voiceAppFocusedOnWake = false;
+let _voiceUtteranceActive = false;
+
+function reportVoiceStreamTarget(inCompose) {
+  fetch('/api/voice/stream_target', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ in_compose: Boolean(inCompose) })
+  }).catch(() => {});
+}
+
+function setComposeTextSilent(el, text) {
+  if (!el) return;
+  el.textContent = String(text || '');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 function insertVoiceTranscriptIntoCompose(text, targetSid, opts) {
   const clean = String(text || '').trim();
@@ -1564,18 +1585,75 @@ function syncVoiceAssistantStream(enabled) {
           const data = JSON.parse(ev.data || '{}');
           if (!data) return;
           if (data.ev === 'wake_detected') {
+            _voiceUtteranceActive = true;
+            _voiceAppFocusedOnWake = document.hasFocus();
+            _voiceStreamInCompose = false;
+            const composeEl = document.getElementById('composeText');
+            if (_voiceAppFocusedOnWake && composeEl && String(composeEl.textContent || '').trim() === '') {
+              _voiceStreamInCompose = true;
+              reportVoiceStreamTarget(true);
+            } else {
+              reportVoiceStreamTarget(false);
+            }
             const nowMs = Date.now();
             if (!window._lastVoiceWakeChimeAt || (nowMs - window._lastVoiceWakeChimeAt) > 900) {
               window._lastVoiceWakeChimeAt = nowMs;
               playVoiceWakeChime();
             }
             showVoiceListenPill();
+          } else if (data.ev === 'voice_stream_partial') {
+            if (!_voiceUtteranceActive) return;
+            const composeEl = document.getElementById('composeText');
+            if (!_voiceStreamInCompose && composeEl && (_voiceAppFocusedOnWake || document.hasFocus()) && String(composeEl.textContent || '').trim() === '') {
+              _voiceStreamInCompose = true;
+              reportVoiceStreamTarget(true);
+            }
+            if (_voiceStreamInCompose && composeEl && typeof data.text === 'string') {
+              setComposeTextSilent(composeEl, data.text);
+            }
           } else if (data.ev === 'voice_done') {
+            _voiceUtteranceActive = false;
+            _voiceAppFocusedOnWake = false;
             hideVoiceListenPill(Boolean(data.cancelled));
+            if (data.cancelled) {
+              if (_voiceStreamInCompose) {
+                const composeEl = document.getElementById('composeText');
+                setComposeTextSilent(composeEl, '');
+              }
+              _voiceStreamInCompose = false;
+              reportVoiceStreamTarget(false);
+            }
           } else if (data.ev === 'voice_action') {
+            if (_voiceStreamInCompose) {
+              const composeEl = document.getElementById('composeText');
+              setComposeTextSilent(composeEl, '');
+              _voiceStreamInCompose = false;
+              reportVoiceStreamTarget(false);
+            }
             handleVoiceAction(data);
           } else if (data.ev === 'voice_transcript' && data.text) {
-            insertVoiceTranscriptIntoCompose(data.text, data.target_session_id || '', data);
+            if (_voiceStreamInCompose) {
+              _voiceStreamInCompose = false;
+              reportVoiceStreamTarget(false);
+              const clean = String(data.text || '').trim();
+              const curSid = (typeof SESS !== 'undefined' && SESS && SESS.id) ? SESS.id : '';
+              const targetSid = data.target_session_id || '';
+              const composeEl = document.getElementById('composeText');
+              if (targetSid && targetSid !== curSid && typeof openSession === 'function') {
+                setComposeTextSilent(composeEl, '');
+                openSession(targetSid);
+                setTimeout(() => {
+                  const targetEl = document.getElementById('composeText');
+                  setComposeTextSilent(targetEl, clean);
+                  if (targetEl) targetEl.focus();
+                }, 260);
+              } else {
+                setComposeTextSilent(composeEl, clean);
+                if (composeEl) composeEl.focus();
+              }
+            } else {
+              insertVoiceTranscriptIntoCompose(data.text, data.target_session_id || '', data);
+            }
           } else if (data.ev === 'voice_disabled_by_transcription') {
             if (typeof handleVoiceDisabledByTranscription === 'function') {
               handleVoiceDisabledByTranscription(data.message_en, data.message_fa);
@@ -1703,10 +1781,16 @@ function renderVoiceModelList(st) {
     } else {
       badgeHtml = `<span class="semantic-model-size unavailable">${tUi('Unavailable')}</span>`;
     }
+    const langs = Array.isArray(m.langs) && m.langs.length ? m.langs : [String(m.lang || '').toUpperCase()].filter(Boolean);
+    const langsHtml = langs.map((code, idx) =>
+      `<span class="voice-lang-badge${idx === 0 ? ' primary' : ''}">${escapeHtml(code)}</span>`
+    ).join('');
     return `<label class="semantic-model-row${sel ? ' selected' : ''}${isSoon ? ' disabled' : ''}"${isSoon ? ' style="opacity:0.5;cursor:not-allowed;"' : ` onclick="selectVoiceModelCard('${escapeHtml(m.id)}')"`}>
       <div class="semantic-model-info">
-        <div class="semantic-model-title">${escapeHtml(m.name)}</div>
-        <div class="semantic-model-desc">${escapeHtml(m.desc || '')}</div>
+        <div class="semantic-model-title voice-model-title-row">
+          <span>${escapeHtml(m.name)}</span>
+          <span class="voice-lang-badges">${langsHtml}</span>
+        </div>
       </div>
       <div class="semantic-model-right">
         ${badgeHtml}
@@ -2063,7 +2147,7 @@ function cancelVoiceDownloadModal() {
 async function confirmVoiceDownloadModal() {
   const modal = document.getElementById('voiceDownloadModal');
   if (modal) modal.classList.remove('open');
-  const modelId = _selectedVoiceModelId || 'voice-fa-base';
+  const modelId = _selectedVoiceModelId || 'tinyasr-fa';
   try {
     const r = await fetch('/api/voice/download/start', {
       method: 'POST',
@@ -2752,18 +2836,24 @@ function showRateLimitBannerForSession(sid, bubble, userRow, resumable, lastProm
         syncRateLimitBanner();
         return;
       }
+      const isEditingSettings = Boolean(
+        document.getElementById('modal')?.classList.contains('open') ||
+        document.getElementById('provConfigOverlay')?.classList.contains('open')
+      );
+      if (isEditingSettings && cur.remainingSecs <= 1) {
+        return;
+      }
       cur.remainingSecs = Math.max(0, cur.remainingSecs - 1);
-      syncRateLimitBanner();
       if (cur.remainingSecs <= 0) {
-        const isEditingSettings = Boolean(
-          document.getElementById('modal')?.classList.contains('open') ||
-          document.getElementById('provConfigOverlay')?.classList.contains('open')
-        );
-        if (isEditingSettings) return;
         clearInterval(cur.timerId);
         cur.timerId = null;
-        triggerRateLimitRetry(sid);
+        syncRateLimitBanner();
+        Promise.resolve(triggerRateLimitRetry(sid)).catch(err => {
+          console.error('Rate-limit auto-retry failed:', err);
+        });
+        return;
       }
+      syncRateLimitBanner();
     }, 1000);
   }
   syncRateLimitBanner();
@@ -2826,6 +2916,11 @@ function ignoreRateLimitBanner() {
   const entry = SESSION_LIMIT_BANNERS[sid];
   const savedBubble = entry ? entry.bubble : null;
   clearRateLimitEntry(sid, true);
+  fetch('/api/agent/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sid })
+  }).catch(() => {});
   if (savedBubble && document.body.contains(savedBubble)) {
     savedBubble.querySelectorAll('.subtask-spinner').forEach(sp => sp.remove());
     if (typeof collapseAgentFlow === 'function') {
